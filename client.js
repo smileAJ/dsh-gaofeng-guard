@@ -299,11 +299,15 @@
         reviewVisibleOf: function (row) {
           return !!(row && row.exemptAlways && row.exemptReviewDue);
         },
-        // 输入区悬浮簇的位置：卡片上方若还有一行 dock（统计/计费等），就再往上让一行，避免文字重叠
-        topbarOffsetOf: function (cardRect, dockRect) {
-          if (!cardRect || !dockRect || !(dockRect.height > 0)) return 4;
-          if (dockRect.bottom > cardRect.top + 6) return 4;
-          return Math.max(4, Math.round(cardRect.top - dockRect.top + 4));
+        // 输入区悬浮簇的位置：卡片上方若还有其它行（dock / 统计 / 计费等），按最上面那一行的顶边再往上让，避免叠字
+        topbarOffsetOf: function (cardRect, aboveTops) {
+          if (!cardRect) return 4;
+          let top = null;
+          (Array.isArray(aboveTops) ? aboveTops : []).forEach(function (t) {
+            if (typeof t === 'number' && isFinite(t) && t < cardRect.top && (top === null || t < top)) top = t;
+          });
+          if (top === null) return 4;
+          return Math.max(4, Math.round(cardRect.top - top + 4));
         },
         holidayLabelOf: function (snap) {
           const years = (snap && Array.isArray(snap.holidayEffective) ? snap.holidayEffective : [])
@@ -1028,12 +1032,29 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         useEffect(function () {
           const el = topRef.current;
           if (!el || typeof window === 'undefined' || !el.closest) return undefined;
+          const collectAbove = function (card, cr) {
+            const tops = [];
+            try {
+              const seat = (el.closest && el.closest('[data-composer-seat]')) || (card.closest && card.closest('[data-conversation-region="composer"]')) || card.parentElement;
+              if (!seat || !seat.querySelectorAll) return tops;
+              const nodes = seat.querySelectorAll('*');
+              const limit = Math.min(nodes.length, 800);
+              for (let i = 0; i < limit; i++) {
+                const k = nodes[i];
+                if (k === el || (k.contains && k.contains(el)) || (el.contains && el.contains(k))) continue;
+                const r = k.getBoundingClientRect();
+                // 只要卡片上方 240px 内、像一行文字（高度 <= 48）的可见元素
+                if (r.height > 0 && r.height <= 48 && r.width > 0 && r.bottom <= cr.top + 2 && r.top >= cr.top - 240) tops.push(r.top);
+              }
+            } catch (e) { /* 量不到就忽略 */ }
+            return tops;
+          };
           const place = function () {
             try {
               const card = el.closest('[data-composer-card]');
               if (!card) return;
-              const dock = card.parentElement ? card.parentElement.querySelector('[data-composer-dock]') : null;
-              const off = logic.topbarOffsetOf(card.getBoundingClientRect(), dock ? dock.getBoundingClientRect() : null);
+              const cr = card.getBoundingClientRect();
+              const off = logic.topbarOffsetOf(cr, collectAbove(card, cr));
               el.style.bottom = off + 'px';
             } catch (e) { /* 量不到就保持默认位置 */ }
           };
@@ -1047,10 +1068,8 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
               const card = el.closest('[data-composer-card]');
               if (card) {
                 ro = new ResizeObserver(place);
-                ro.observe(card);
-                if (card.parentElement) ro.observe(card.parentElement);
-                const dock = card.parentElement ? card.parentElement.querySelector('[data-composer-dock]') : null;
-                if (dock) ro.observe(dock);
+                let n = card;
+                for (let d = 0; d < 4 && n; d++) { ro.observe(n); n = n.parentElement; }
               }
             }
           } catch (e) { /* 忽略 */ }

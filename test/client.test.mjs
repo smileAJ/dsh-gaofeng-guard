@@ -171,14 +171,15 @@ test('节假日开关文案按生效表年份动态显示；同步/重载日志�
   assert.equal(L.logTextOf({ type: 'holiday-file-reload', years: ['2027'] }), '节假日文件已重载：2027')
 })
 
-test('输入区悬浮簇避让 dock 行：dock 在上方时上移，在下方/缺失时保持 4px', () => {
+test('输入区悬浮簇避让上方行：有上方行时上移到最上一行之上，没有时保持 4px', () => {
   const card = { top: 900, bottom: 980, height: 80 }
-  // dock 在卡片上方（top 870..892）
-  assert.equal(L.topbarOffsetOf(card, { top: 870, bottom: 892, height: 22 }), 34)
-  // dock 在卡片下方
-  assert.equal(L.topbarOffsetOf(card, { top: 984, bottom: 1006, height: 22 }), 4)
-  // 没有 dock / dock 高度为 0
+  // 上方有一行（顶边 870，底边 892）
+  assert.equal(L.topbarOffsetOf(card, [870]), 34)
+  // 上方叠了两行：取最上面那行（顶边 840）
+  assert.equal(L.topbarOffsetOf(card, [870, 840]), 64)
+  // 忽略在卡片下方的/无效的值
+  assert.equal(L.topbarOffsetOf(card, [984, null, NaN, 950]), 4)
+  assert.equal(L.topbarOffsetOf(card, []), 4)
   assert.equal(L.topbarOffsetOf(card, null), 4)
-  assert.equal(L.topbarOffsetOf(card, { top: 870, bottom: 870, height: 0 }), 4)
-  assert.equal(L.topbarOffsetOf(null, { top: 0, bottom: 10, height: 10 }), 4)
+  assert.equal(L.topbarOffsetOf(null, [870]), 4)
 })

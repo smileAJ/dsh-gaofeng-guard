@@ -173,6 +173,30 @@ export function parseHolidayFile(text) {
   return normalizeHolidayOverrides(out)
 }
 
+/**
+ * 解析 holiday-cn（NateScarlet/holiday-cn）的年份 JSON：
+ * { "year": 2027, "days": [{ "date": "2027-01-01", "isOffDay": true }, ...] }
+ * 返回按年份归并的覆盖对象 { "2027": { holidays: [...], workdays: [...] } }。
+ */
+export function parseHolidayCn(text) {
+  const raw = String(text ?? '').replace(/^\uFEFF/, '').trim()
+  if (raw === '') return {}
+  const parsed = JSON.parse(raw)
+  const obj = Array.isArray(parsed) ? parsed[0] : parsed
+  if (!obj || typeof obj !== 'object' || !Array.isArray(obj.days)) {
+    throw new Error('不是 holiday-cn 格式（缺少 days 数组）')
+  }
+  const out = {}
+  for (const day of obj.days) {
+    if (!day || typeof day.date !== 'string' || !DATE_RE.test(day.date)) continue
+    const year = day.date.slice(0, 4)
+    if (!out[year]) out[year] = { holidays: [], workdays: [] }
+    if (day.isOffDay) out[year].holidays.push(day.date)
+    else out[year].workdays.push(day.date)
+  }
+  return normalizeHolidayOverrides(out)
+}
+
 /** 用默认值兜底、校验每个字段；patch 里不合法的字段保留 base 的值。 */
 export function sanitizeConfig(input, base = DEFAULT_CONFIG) {
   const src = input && typeof input === 'object' ? input : {}
@@ -195,6 +219,7 @@ export function sanitizeConfig(input, base = DEFAULT_CONFIG) {
   const sim = pick('simulate')
   cfg.simulate = PHASES.includes(sim) ? sim : ''
   cfg.useOfficialHolidays = pick('useOfficialHolidays') !== false
+  cfg.holidaysAuto = normalizeHolidayOverrides(pick('holidaysAuto'))
   cfg.holidays = normalizeHolidayOverrides(pick('holidays'))
   const hfile = pick('holidayFile')
   cfg.holidayFile = typeof hfile === 'string' ? hfile.trim() : ''
@@ -211,12 +236,15 @@ export function sanitizeConfig(input, base = DEFAULT_CONFIG) {
 
 // ---- 阶段计算 -------------------------------------------------------------
 
-/** 合并内置节假日表与用户覆盖。 */
+/** 合并内置节假日表、自动获取表（holidaysAuto）与用户覆盖（holidays）；后者覆盖前者。 */
 export function holidayTable(config = {}) {
   const table = {}
   if (config?.useOfficialHolidays !== false) {
     for (const [year, v] of Object.entries(CN_HOLIDAY_TABLE)) {
       table[year] = { holidays: [...v.holidays], workdays: [...v.workdays] }
+    }
+    for (const [year, v] of Object.entries(normalizeHolidayOverrides(config?.holidaysAuto))) {
+      table[year] = { holidays: v.holidays, workdays: v.workdays }
     }
   }
   for (const [year, v] of Object.entries(normalizeHolidayOverrides(config?.holidays))) {
@@ -317,19 +345,37 @@ export function nextPeakStartAt(ts = Date.now(), config = DEFAULT_CONFIG) {
   return null
 }
 
+/** 还缺哪些年份的法定节假日表（当前年份；12 月时含下一年）。 */
+export function missingHolidayYears(ts = Date.now(), config = DEFAULT_CONFIG) {
+  if (config?.useOfficialHolidays === false) return []
+  const table = holidayTable(config)
+  const parts = beijingParts(ts)
+  const missing = []
+  if (!table[String(parts.year)]) missing.push(parts.year)
+  if (parts.month === 12 && !table[String(parts.year + 1)]) missing.push(parts.year + 1)
+  return missing
+}
+
+/** 自动联网获取时该去抓哪些年份：缺的当前年；11 月起也抓缺的下一年（国务院通常 11 月公布次年安排）。 */
+export function holidaySyncYears(ts = Date.now(), config = DEFAULT_CONFIG) {
+  if (config?.useOfficialHolidays === false) return []
+  const table = holidayTable(config)
+  const parts = beijingParts(ts)
+  const years = []
+  if (!table[String(parts.year)]) years.push(parts.year)
+  if (parts.month >= 11 && !table[String(parts.year + 1)]) years.push(parts.year + 1)
+  return years
+}
+
 /**
  * 节假日表覆盖检查：返回需要提醒老玖的文案（没有就返回 null）。
  * 当前年份没有表 → 提醒；12 月时下一年没有表 → 也提醒。
  */
 export function holidayCoverage(ts = Date.now(), config = DEFAULT_CONFIG) {
-  if (config?.useOfficialHolidays === false) return null
-  const table = holidayTable(config)
-  const parts = beijingParts(ts)
-  const missing = []
-  if (!table[String(parts.year)]) missing.push(`${parts.year} 年`)
-  if (parts.month === 12 && !table[String(parts.year + 1)]) missing.push(`${parts.year + 1} 年`)
+  const missing = missingHolidayYears(ts, config)
   if (missing.length === 0) return null
-  return `${missing.join('、')}法定节假日表未内置（目前只内置了 ${Object.keys(table).join('、') || '0 个年份'}）：调休日可能判错，请在「设置 → 高峰守卫」补充节假日覆盖或配置外部节假日文件。`
+  const table = holidayTable(config)
+  return `${missing.map((y) => `${y} 年`).join('、')}法定节假日表缺失（已有 ${Object.keys(table).join('、') || '0 个年份'}）：调休日可能判错，插件会自动联网获取，也可在「设置 → 高峰守卫」手动补充或配置外部节假日文件。`
 }
 
 /** 当前完整状态（给 API / UI 用）。 */

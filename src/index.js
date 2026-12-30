@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Gate, CANCEL_REASON, PLUGIN_ID } from './gate.js'
-import { DEFAULT_CONFIG, nextTransition, parseHolidayFile, sanitizeConfig } from './schedule.js'
+import { DEFAULT_CONFIG, holidaySyncYears, nextTransition, parseHolidayCn, parseHolidayFile, sanitizeConfig } from './schedule.js'
 
 export const name = PLUGIN_ID
 export const inject = ['webServer']
@@ -326,6 +326,107 @@ export function apply(ctx, pluginConfig) {
   }
 
   let holidayFileError = ''
+  const HOLIDAY_SYNC_RETRY_MS = 6 * 3600 * 1000
+  const HOLIDAY_SYNC_TIMEOUT_MS = 8000
+  const HOLIDAY_SYNC_SOURCES = [
+    { api: true, url: (year) => `https://api.github.com/repos/NateScarlet/holiday-cn/contents/${year}.json`, headers: { accept: 'application/vnd.github+json' } },
+    { api: false, url: (year) => `https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/${year}.json`, headers: {} },
+  ]
+  let holidaySync = { at: 0, ok: false, years: [], error: '', source: '' }
+  let holidaySyncBusy = null
+  let holidaySyncLastTryAt = 0
+
+  async function fetchTextWithTimeout(url, headers) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), HOLIDAY_SYNC_TIMEOUT_MS)
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': 'dsh-gaofeng-guard', ...headers }, signal: controller.signal })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return await res.text()
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async function fetchHolidayYear(year) {
+    let lastError = null
+    for (const src of HOLIDAY_SYNC_SOURCES) {
+      try {
+        const text = await fetchTextWithTimeout(src.url(year), src.headers)
+        let body = text
+        if (src.api) {
+          const meta = JSON.parse(text)
+          if (typeof meta?.content !== 'string') throw new Error('GitHub 响应缺少 content')
+          body = Buffer.from(meta.content.replace(/\s+/g, ''), 'base64').toString('utf8')
+        }
+        const parsed = parseHolidayCn(body)
+        const table = parsed[String(year)]
+        if (!table || table.holidays.length + table.workdays.length === 0) throw new Error('返回数据为空')
+        return { source: src.url(year), table }
+      } catch (error) {
+        lastError = error
+      }
+    }
+    throw lastError || new Error('所有来源都失败')
+  }
+
+  /** 自动联网获取缺失年份的法定节假日表（holiday-cn）。force=true 时忽略 6 小时重试间隔。 */
+  async function syncHolidays(opts = {}) {
+    const force = opts.force === true
+    if (typeof fetch !== 'function') {
+      holidaySync = { at: Date.now(), ok: false, years: [], error: '当前运行时不支持 fetch', source: '' }
+      return holidaySync
+    }
+    if (holidaySyncBusy) return holidaySyncBusy
+    const years = holidaySyncYears(host.now(), gate.config)
+    if (years.length === 0) {
+      holidaySync = { at: Date.now(), ok: true, years: [], error: '', source: '' }
+      return holidaySync
+    }
+    if (!force && Date.now() - holidaySyncLastTryAt < HOLIDAY_SYNC_RETRY_MS) return holidaySync
+    holidaySyncLastTryAt = Date.now()
+    holidaySyncBusy = (async () => {
+      const merged = { ...(gate.config.holidaysAuto || {}) }
+      const okYears = []
+      const errors = []
+      let source = ''
+      for (const year of years) {
+        try {
+          const got = await fetchHolidayYear(year)
+          merged[String(year)] = got.table
+          okYears.push(String(year))
+          source = got.source
+        } catch (error) {
+          errors.push(`${year}: ${String(error?.message || error)}`)
+        }
+      }
+      if (okYears.length > 0) {
+        gate.updateConfig({ holidaysAuto: merged })
+        tick()
+        scheduleNext()
+      }
+      holidaySync = { at: Date.now(), ok: okYears.length > 0 && errors.length === 0, years: okYears, error: errors.join('；'), source }
+      log({ type: 'holiday-sync', ...holidaySync })
+      return holidaySync
+    })()
+    try {
+      return await holidaySyncBusy
+    } finally {
+      holidaySyncBusy = null
+    }
+  }
+
+  function maybeAutoSyncHolidays() {
+    try {
+      if (holidaySyncBusy) return
+      if (holidaySyncYears(host.now(), gate.config).length === 0) return
+      if (Date.now() - holidaySyncLastTryAt < HOLIDAY_SYNC_RETRY_MS) return
+      void syncHolidays().catch(() => {})
+    } catch {
+      /* 自动获取失败不影响门禁 */
+    }
+  }
+
   /** 配置里填了外部节假日文件时，读出来合并进 holidays；读失败只记录错误，不挡保存。 */
   function applyHolidayFile(patch) {
     const file = typeof patch?.holidayFile === 'string' ? patch.holidayFile.trim() : ''
@@ -346,7 +447,14 @@ export function apply(ctx, pluginConfig) {
   }
 
   function decorate(snap) {
-    return { ...snap, recentLogs: recentLogs.slice(-20), holidayFileError: holidayFileError || null }
+    return {
+      ...snap,
+      recentLogs: recentLogs.slice(-20),
+      holidayFileError: holidayFileError || null,
+      holidaySync: holidaySync || null,
+      holidayAutoYears: Object.keys(gate.config.holidaysAuto || {}).sort(),
+      holidaySyncYears: holidaySyncYears(host.now(), gate.config),
+    }
   }
 
   const savedConfig = readJsonFile(files.config, null)
@@ -417,6 +525,7 @@ export function apply(ctx, pluginConfig) {
     } catch (error) {
       log({ type: 'error', where: 'tick', message: String(error?.message || error) })
     }
+    maybeAutoSyncHolidays()
   }
 
   function scheduleNext() {
@@ -460,7 +569,14 @@ export function apply(ctx, pluginConfig) {
       case '/config':
         data = gate.updateConfig(applyHolidayFile(body))
         scheduleNext()
+        maybeAutoSyncHolidays()
         break
+      case '/holidays-sync': {
+        const result = await syncHolidays({ force: true })
+        if (result && result.error) log({ type: 'holiday-sync-failed', error: result.error })
+        data = gate.evaluate(host.now())
+        break
+      }
       case '/release': {
         if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
         const mode = body.mode === 'always' ? 'always' : body.mode === 'today' ? 'today' : 'window'

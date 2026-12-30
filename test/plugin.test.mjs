@@ -10,6 +10,8 @@ const dir = mkdtempSync(join(tmpdir(), 'gaofeng-plugin-'))
 process.env.GAOFENG_GUARD_DATA_DIR = dir
 writeFileSync(join(dir, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'gaofeng', leadMinutes: 10, autoResume: true }))
 
+// 测试默认离线：自动获取节假日表会立刻失败，不碰真实网络
+globalThis.fetch = async () => { throw new Error('offline') }
 const plugin = await import('../src/index.js')
 
 function makeAgent(sessionId, status) {
@@ -241,6 +243,52 @@ test('插件重载后暂存不丢：重启加载 state.json，暂存仍在并可
     assert.ok(a2.nextTurn.includes(msg), '重载后暂存消息仍能放行送达')
     two.dispose()
   } finally {
+    process.env.GAOFENG_GUARD_DATA_DIR = prevDir
+  }
+})
+
+test('自动获取节假日表：缺 2027 表时启动自动请求 holiday-cn 并写入 holidaysAuto', async () => {
+  const prevDir = process.env.GAOFENG_GUARD_DATA_DIR
+  const prevFetch = globalThis.fetch
+  const dir3 = mkdtempSync(join(tmpdir(), 'gaofeng-holiday-'))
+  writeFileSync(join(dir3, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'gaofeng', leadMinutes: 10, autoResume: true }))
+  process.env.GAOFENG_GUARD_DATA_DIR = dir3
+  const cn = { year: 2027, days: [
+    { name: '元旦', date: '2027-01-01', isOffDay: true },
+    { name: '春节', date: '2027-01-31', isOffDay: false },
+  ] }
+  let fetched = []
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url))
+    if (String(url).includes('api.github.com')) {
+      return { ok: true, text: async () => JSON.stringify({ content: Buffer.from(JSON.stringify(cn)).toString('base64') }) }
+    }
+    return { ok: true, text: async () => JSON.stringify(cn) }
+  }
+  try {
+    const a = makeAgent('sess-h', 'idle')
+    const { ctx, routes, dispose } = makeCtx([a])
+    plugin.apply(ctx, {})
+    let r
+    for (let i = 0; i < 50; i++) {
+      r = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+      if ((r.json.data.holidayAutoYears || []).includes('2027')) break
+      await new Promise((res) => setTimeout(res, 10))
+    }
+    assert.ok(fetched.length > 0, '自动发起了网络请求')
+    assert.ok((r.json.data.holidayAutoYears || []).includes('2027'), '2027 表已自动写入')
+    assert.equal(r.json.data.holidayWarning, null, '补齐后不再提醒')
+    assert.deepEqual(r.json.data.config.holidaysAuto['2027'], { holidays: ['2027-01-01'], workdays: ['2027-01-31'] })
+    const onDisk = JSON.parse(readFileSync(join(dir3, 'settings.json'), 'utf8'))
+    assert.ok(onDisk.holidaysAuto['2027'], 'holidaysAuto 已落盘')
+    // 手动强制同步接口
+    r = await call(routes, 'POST', '/api/gaofeng-guard/holidays-sync', {})
+    assert.equal(r.status, 200)
+    assert.equal(r.json.data.holidaySync.ok, true)
+    assert.ok((r.json.data.holidayAutoYears || []).includes('2027'))
+    dispose()
+  } finally {
+    globalThis.fetch = prevFetch
     process.env.GAOFENG_GUARD_DATA_DIR = prevDir
   }
 })

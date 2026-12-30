@@ -11,6 +11,11 @@ import {
   phaseAt,
   sanitizeConfig,
   stateAt,
+  parseHolidayCn,
+  missingHolidayYears,
+  holidaySyncYears,
+  holidayTable,
+  holidayCoverage,
 } from '../src/schedule.js'
 
 const at = (s) => Date.parse(s)
@@ -160,4 +165,42 @@ test('sanitizeConfig: models 勾选列表（null 沿用旧规则，数组去重�
   assert.deepEqual(sanitizeConfig({ leadMinutes: 5 }, sanitizeConfig({ models: ['a/b'] })).models, ['a/b'])
   // 非法类型不覆盖
   assert.deepEqual(sanitizeConfig({ models: 'x' }, sanitizeConfig({ models: ['a/b'] })).models, ['a/b'])
+})
+
+test('parseHolidayCn: 解析 holiday-cn 年份 JSON（休/班），非法输入报错', () => {
+  const cn = JSON.stringify({ year: 2027, days: [
+    { name: '元旦', date: '2027-01-01', isOffDay: true },
+    { name: '春节', date: '2027-01-31', isOffDay: false },
+    { name: '坏数据', date: 'bad', isOffDay: true },
+  ] })
+  const out = parseHolidayCn(cn)
+  assert.deepEqual(out['2027'], { holidays: ['2027-01-01'], workdays: ['2027-01-31'] })
+  assert.throws(() => parseHolidayCn('{"year":2027}'), /holiday-cn/)
+  assert.deepEqual(parseHolidayCn(''), {})
+})
+
+test('holidayTable: 优先级 内置 < holidaysAuto < holidays 用户覆盖', () => {
+  const cfg = sanitizeConfig({
+    holidaysAuto: { 2027: { holidays: ['2027-01-01', '2027-01-02'], workdays: ['2027-01-31'] } },
+    holidays: { 2027: { holidays: ['2027-05-01'], workdays: [] } },
+  }, DEFAULT_CONFIG)
+  const table = holidayTable(cfg)
+  assert.ok(table['2026'].holidays.length > 0, '内置 2026 仍在')
+  assert.deepEqual(table['2027'].holidays, ['2027-05-01'], '用户覆盖压过自动获取')
+  const cfg2 = sanitizeConfig({ holidaysAuto: { 2027: { holidays: ['2027-01-01'], workdays: [] } } }, DEFAULT_CONFIG)
+  assert.deepEqual(holidayTable(cfg2)['2027'].holidays, ['2027-01-01'], '自动获取生效')
+  const cfg3 = sanitizeConfig({ useOfficialHolidays: false, holidaysAuto: { 2027: { holidays: ['2027-01-01'], workdays: [] } } }, DEFAULT_CONFIG)
+  assert.equal(holidayTable(cfg3)['2027'], undefined, '关掉官方表时不用自动获取表')
+})
+
+test('missingHolidayYears / holidaySyncYears：12 月缺下一年提醒；11 月起开始抓下一年', () => {
+  assert.deepEqual(missingHolidayYears(at('2026-12-30T10:00:00+08:00'), DEFAULT_CONFIG), [2027])
+  assert.deepEqual(missingHolidayYears(at('2026-11-15T10:00:00+08:00'), DEFAULT_CONFIG), [])
+  assert.deepEqual(holidaySyncYears(at('2026-11-15T10:00:00+08:00'), DEFAULT_CONFIG), [2027])
+  assert.deepEqual(holidaySyncYears(at('2026-10-15T10:00:00+08:00'), DEFAULT_CONFIG), [])
+  assert.deepEqual(holidaySyncYears(at('2027-03-01T10:00:00+08:00'), DEFAULT_CONFIG), [2027])
+  const withAuto = sanitizeConfig({ holidaysAuto: { 2027: { holidays: ['2027-01-01'], workdays: [] } } }, DEFAULT_CONFIG)
+  assert.deepEqual(missingHolidayYears(at('2026-12-30T10:00:00+08:00'), withAuto), [])
+  assert.equal(holidayCoverage(at('2026-12-30T10:00:00+08:00'), withAuto), null)
+  assert.ok(holidayCoverage(at('2026-12-30T10:00:00+08:00'), DEFAULT_CONFIG).includes('2027 年'))
 })

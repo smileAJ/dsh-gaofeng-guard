@@ -750,7 +750,7 @@ export function apply(ctx, pluginConfig) {
     })
     // 5) 定时器
     scheduleNext()
-    log({ type: 'start', version: '0.3.0', dir, phase: gate.phase })
+    log({ type: 'start', version: '0.3.1', dir, phase: gate.phase })
     return () => {
       if (timer) clearTimeout(timer)
       timer = null

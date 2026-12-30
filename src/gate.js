@@ -256,6 +256,8 @@ export class Gate {
 
   isGated(info, now) {
     if (!this._config.enabled) return false
+    // 子代理在高峰期间自由启动、自由运行：不冻结、不暂存、不发收尾
+    if (info?.isSubagent) return false
     if (!this.modelMatches(info)) return false
     if (this.isExempt(info, now)) return false
     return true

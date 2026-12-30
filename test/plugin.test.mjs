@@ -407,3 +407,33 @@ test('外部节假日文件：内容变化后 GET /state 自动重读，旧文�
     process.env.GAOFENG_GUARD_DATA_DIR = prevDir
   }
 })
+
+test('插件入口：子代理高峰期间自由启动（followup 不暂存、不冻结）', async () => {
+  const prevDir = process.env.GAOFENG_GUARD_DATA_DIR
+  const dir5 = mkdtempSync(join(tmpdir(), 'gaofeng-subagent-'))
+  writeFileSync(join(dir5, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'gaofeng', leadMinutes: 10, autoResume: true }))
+  process.env.GAOFENG_GUARD_DATA_DIR = dir5
+  try {
+    const main = makeAgent('sess-main', 'idle')
+    const sub = makeAgent('sess-sub', 'idle')
+    sub.session.header.origin = 'subagent'
+    sub.session.header.parentSession = 'sess-main'
+    sub.session.header.delegationDepth = 1
+    const { ctx, routes, dispose } = makeCtx([main, sub])
+    plugin.apply(ctx, {})
+    assert.deepEqual(sub.cancels, [], '子代理启动时不被冻结')
+    const msg = { id: randomUUID(), role: 'user', content: [{ type: 'text', text: '子代理任务' }], source: { kind: 'user' } }
+    sub.followup(msg)
+    assert.ok(sub.nextTurn.includes(msg), '子代理消息直接送达')
+    const r = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+    assert.equal(r.json.data.counts.held, 0, '不暂存子代理消息')
+    // 主会话照常被拦
+    const msg2 = { id: randomUUID(), role: 'user', content: [{ type: 'text', text: '主会话消息' }], source: { kind: 'user' } }
+    main.followup(msg2)
+    const r2 = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+    assert.equal(r2.json.data.counts.held, 1)
+    dispose()
+  } finally {
+    process.env.GAOFENG_GUARD_DATA_DIR = prevDir
+  }
+})

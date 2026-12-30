@@ -299,6 +299,12 @@
         reviewVisibleOf: function (row) {
           return !!(row && row.exemptAlways && row.exemptReviewDue);
         },
+        // 输入区悬浮簇的位置：卡片上方若还有一行 dock（统计/计费等），就再往上让一行，避免文字重叠
+        topbarOffsetOf: function (cardRect, dockRect) {
+          if (!cardRect || !dockRect || !(dockRect.height > 0)) return 4;
+          if (dockRect.bottom > cardRect.top + 6) return 4;
+          return Math.max(4, Math.round(cardRect.top - dockRect.top + 4));
+        },
         holidayLabelOf: function (snap) {
           const years = (snap && Array.isArray(snap.holidayEffective) ? snap.holidayEffective : [])
             .map(function (x) { return String(x && x.year || ''); })
@@ -409,8 +415,8 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
 .gf-cap-item:hover{background:rgba(128,128,128,.14)}
 .gf-cap-item:disabled{opacity:.45;cursor:default}
 .gf-cap-note{padding:4px 8px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a94a3);white-space:normal;max-width:240px}
-.gf-banner{display:flex;align-items:center;gap:8px;padding:2px 8px;border-radius:999px;border:1px solid rgba(220,38,38,.35);background:rgba(220,38,38,.07);font-size:11px;line-height:18px;color:var(--dsw-alias-label-primary,#1f2329);flex:none;white-space:nowrap}
-.gf-banner-text{flex:1;min-width:0}
+.gf-banner{display:flex;align-items:center;gap:8px;padding:2px 8px;border-radius:999px;border:1px solid rgba(220,38,38,.35);background:rgba(220,38,38,.07);font-size:11px;line-height:18px;color:var(--dsw-alias-label-primary,#1f2329);flex:0 1 auto;min-width:0;white-space:nowrap}
+.gf-banner-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .gf-today{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(128,128,128,.22)}
 .gf-today-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .gf-today-cell{display:inline-flex;align-items:baseline;gap:4px;padding:2px 9px;border-radius:8px;border:1px solid rgba(128,128,128,.2);font-size:11px;color:var(--dsw-alias-label-tertiary,#8a94a3)}
@@ -1009,6 +1015,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         const actions = useActions();
         const [open, setOpen] = useState(false);
         const wrapRef = useRef(null);
+        const topRef = useRef(null);
         const sid = props && props.sessionId;
         const snap = s.snap;
         useEffect(function () {
@@ -1017,6 +1024,38 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
           document.addEventListener('mousedown', onDoc, true);
           return function () { document.removeEventListener('mousedown', onDoc, true); };
         }, [open]);
+        // 悬浮簇默认贴卡片上沿上方 4px；卡片上方还有 dock 行（统计/计费）时量出它的位置再让上去
+        useEffect(function () {
+          const el = topRef.current;
+          if (!el || typeof window === 'undefined' || !el.closest) return undefined;
+          const place = function () {
+            try {
+              const card = el.closest('[data-composer-card]');
+              if (!card) return;
+              const dock = card.parentElement ? card.parentElement.querySelector('[data-composer-dock]') : null;
+              const off = logic.topbarOffsetOf(card.getBoundingClientRect(), dock ? dock.getBoundingClientRect() : null);
+              el.style.bottom = off + 'px';
+            } catch (e) { /* 量不到就保持默认位置 */ }
+          };
+          place();
+          const t1 = setTimeout(place, 250);
+          const t2 = setTimeout(place, 1200);
+          window.addEventListener('resize', place);
+          let ro = null;
+          try {
+            if (typeof ResizeObserver === 'function') {
+              const card = el.closest('[data-composer-card]');
+              if (card) {
+                ro = new ResizeObserver(place);
+                ro.observe(card);
+                if (card.parentElement) ro.observe(card.parentElement);
+                const dock = card.parentElement ? card.parentElement.querySelector('[data-composer-dock]') : null;
+                if (dock) ro.observe(dock);
+              }
+            }
+          } catch (e) { /* 忽略 */ }
+          return function () { clearTimeout(t1); clearTimeout(t2); window.removeEventListener('resize', place); if (ro) ro.disconnect(); };
+        });
         if (!snap || !sid) return null;
         const cs = logic.capsuleStateOf(snap, sid);
         const color = cs.color;
@@ -1044,7 +1083,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         } else {
           items.push(h('div', { key: 'off', className: 'gf-cap-note' }, '高峰守卫未启用，在「设置 → 高峰守卫」打开'));
         }
-        return h('div', { className: 'gf-topbar' },
+        return h('div', { className: 'gf-topbar', ref: topRef },
           h(ComposerBanner, props),
           h('span', { className: 'gf-cap-wrap', ref: wrapRef },
             h('button', { type: 'button', className: 'gf-cap', title: nextText(snap), onClick: function () { setOpen(!open); } },

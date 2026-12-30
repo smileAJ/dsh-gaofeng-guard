@@ -117,12 +117,12 @@ test('一天流程：闲时 → 临近高峰收尾 → 高峰冻结 → 闲时�
   assert.equal(idleWarn.agent.nextStep.length, 1)
   assert.equal(gate.state.sessions['s-e'].waitingRelease, true)
 
-  // 高峰：运行中的被管会话被 cancel（保留 inbox），子代理一并冻结
+  // 高峰：运行中的被管会话被 cancel（保留 inbox）；子代理在高峰期间自由启动/运行，不冻结
   w.clock.t = at('2026-12-30T09:00:00+08:00')
   snap = gate.evaluate()
   assert.equal(gate.phase, 'gaofeng')
   assert.deepEqual(A.agent.cancels, [CANCEL_REASON])
-  assert.deepEqual(C.agent.cancels, [CANCEL_REASON])
+  assert.deepEqual(C.agent.cancels, [], '子代理不冻结')
   assert.deepEqual(D.agent.cancels, [], '非 deepseek 不冻结')
   assert.equal(gate.state.sessions['s-a'].frozenAt, w.clock.t)
   assert.equal(gate.state.sessions['s-a'].waitingRelease, true)
@@ -132,7 +132,7 @@ test('一天流程：闲时 → 临近高峰收尾 → 高峰冻结 → 闲时�
   // 高峰：新消息暂存
   assert.equal(gate.shouldHold(A), true)
   assert.equal(gate.shouldHold(D), false)
-  assert.equal(gate.shouldHold(C), true, '子代理随父会话被管')
+  assert.equal(gate.shouldHold(C), false, '子代理的消息不暂存')
   const msgA = w.host.makeMessage('A 高峰新消息')
   const planA = gate.holdMessage(A, msgA, 'followup')
   assert.equal(planA.status, 'held')
@@ -234,10 +234,10 @@ test('放行到闲时：模拟阶段升级为永久放行；永久放行随父�
   const { gate } = makeGate(w)
   gate.evaluate()
   assert.equal(gate.shouldHold(A), true)
-  assert.equal(gate.shouldHold(C), true)
+  assert.equal(gate.shouldHold(C), false, '子代理本来就不受管')
   gate.releaseSession('s-a', 'always')
   assert.equal(gate.shouldHold(A), false)
-  assert.equal(gate.shouldHold(C), false, '子代理随父会话放行')
+  assert.equal(gate.shouldHold(C), false)
   // 子代理自己的消息也不拦
   const msgC = w.host.makeMessage('给子代理')
   assert.equal(gate.shouldHold(C), false)
@@ -366,4 +366,31 @@ test('模型勾选：勾选的参与，未勾选的不参与', () => {
   gate.updateConfig({ models: null, modelPattern: 'deepseek' })
   assert.equal(gate.shouldHold(A), true)
   assert.equal(gate.shouldHold(B), true)
+})
+
+test('子代理在高峰期间自由启动：不冻结、不暂存、不发收尾', () => {
+  const w = makeWorld('2026-12-30T09:30:00+08:00')
+  const A = w.add({ sessionId: 's-a', title: '主会话', status: 'running' })
+  const { gate } = makeGate(w)
+  gate.evaluate()
+  assert.equal(gate.phase, 'gaofeng')
+  assert.deepEqual(A.agent.cancels, [CANCEL_REASON])
+  // 高峰中途新起的子代理：正在运行、父会话被冻结
+  const C = w.add({ sessionId: 's-c', title: '子代理', status: 'running', isSubagent: true, parentSessionId: 's-a' })
+  gate.evaluate()
+  assert.deepEqual(C.agent.cancels, [], '子代理不被冻结')
+  assert.equal(gate.shouldHold(C), false, '子代理消息不暂存')
+  assert.equal(C.agent.nextStep.length, 0, '子代理不收尾指令')
+  assert.equal(gate.snapshot().sessions.some((r) => r.sessionId === 's-c'), false, '子代理不进会话列表')
+  const msg = w.host.makeMessage('子代理首条指令')
+  assert.equal(gate.shouldHold(C), false)
+  // 走 afterPass 也不发收尾
+  gate.afterPass(C, w.clock.t)
+  assert.equal(C.agent.nextStep.length, 0)
+  assert.equal(gate.state.plans.length, 0)
+  // 父会话被放行/收回都不影响子代理
+  gate.releaseSession('s-a', 'window')
+  gate.revokeSession('s-a')
+  assert.deepEqual(C.agent.cancels, [], '收回放行也不冻结子代理')
+  void msg
 })

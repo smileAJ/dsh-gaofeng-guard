@@ -4,14 +4,14 @@
 
 ## 当前状态
 
-v0.2.0 · 50 项单测全绿（`node --test test/*.test.mjs`：时间引擎 13 + 门禁 8 + 插件入口 4 + 新功能 13 + 新接口 1 + 客户端纯逻辑 11）。已装进 `desktop` profile，热重载生效；开关在「设置 → 高峰守卫」，打开后才开始管会话。
+v0.3.0 · 54 项单测全绿（`node --test test/*.test.mjs`：时间引擎 13 + 门禁 8 + 插件入口 7 + 新功能 13 + 新接口 1 + 客户端纯逻辑 12）。已装进 `desktop` profile，热重载生效；开关在「设置 → 高峰守卫」，打开后才开始管会话。
 
 - 模型范围：设置页从 DSH 实时模型目录（`ctx.llm.listProviders/listModels`）按 provider 分组列出复选框，勾选的参与守卫、未勾选的不参与（`config.models` 为 `provider/model` 键数组；为空数组=全部不参与；`null` 时退回旧的 `modelPattern` 子串规则）。
 - 输入区：`conversation.input.overlay` 悬浮簇（输入卡片右上角上方，右对齐）：左为高峰横幅（高峰未放行或暂存>0 时出现，胶囊样式，带「立即放行」），右为状态胶囊（停用 / 闲时 / 距高峰 N 分钟 / 高峰暂存 N / 已放行·到 HH:MM / 已永久放行 / 已永久放行·待复核，点开菜单：放行到闲时、放行到下次高峰前、永久放行、复核永久放行、撤销放行、合并放行暂存、立即收尾）。
 - 放行模式（会话行 / 胶囊 / 面板均可）：`window` 放行到闲时；`today` 今天剩下的闲时都放行、到下次高峰开始自动恢复；`always` 永久放行，满复核周期（默认 7 天，`alwaysReviewDays`，0=不提醒）在面板卡片和会话标签上标黄提醒，点「复核」重新计时。
 - 会话级提前收尾：面板会话行里可直接填「提前收尾 N 分钟」点「设置」，或点「跟随全局」清空（`POST /session-lead { sessionId, minutes|null }`，null 跟随全局），到点各自发收尾、互不等待。
 - 暂存消息：按会话分组；每条可「放行此条并继续」（只放这一条 + 本高峰内放行该会话 + 不发继续指令）、「放行此条」、「移除」；同会话多条可「合并放行」（按先后顺序拼成 1 条送达，失败全部退回暂存）；闲时自动放行与「全部放行」也按会话合并。
-- 节假日覆盖：内置表只到 2026；启动/定时检查时缺哪年就从 `NateScarlet/holiday-cn` 自动联网获取哪年（11 月起连下一年一起抓），写入 `config.holidaysAuto`，优先级 内置 < holidaysAuto < 用户覆盖；失败 6 小时后再试。设置页/面板有「自动获取节假日表」按钮，缺表时仍会提醒；可填外部节假日文件 `holidayFile`（文本「YYYY-MM-DD 休/班」或 JSON），保存时读取合并，读失败不挡保存并回传 `holidayFileError`。
+- 节假日覆盖：内置表只到 2026；启动/定时检查时缺哪年就从 `NateScarlet/holiday-cn` 自动联网获取哪年（api.github.com contents，失败回退 raw.githubusercontent；11 月起连下一年一起抓），写入 `config.holidaysAuto`，优先级 内置 < holidaysAuto < 用户覆盖；失败 6 小时后再试。设置页/面板有「自动获取节假日表」按钮，缺表时仍会提醒；设置页「当前生效节假日表」按年份列出休/班数量与来源（内置 / 自动获取 / 手动·文件），可展开看日期；可填外部节假日文件 `holidayFile`（文本「YYYY-MM-DD 休/班」或 JSON），保存时读取合并，之后文件 mtime/大小变化会在定时检查或 `GET /state` 时自动重读（旧文件条目先剔除再合并，写 `holiday-file-reload` 日志）；读失败不挡保存并回传 `holidayFileError`。
 - 模型勾选：每个 provider 组带「整组通配」复选框，写入 `provider/*`，以后新增模型自动参与；`*` 匹配全部。
 - 面板：当前状态 + 今日摘要（收尾/冻结/暂存/放行/放行会话/闲时恢复/收回/复核，跨天自动重置）+ 永久放行待复核卡片 + 暂存分组 + 最近 15 条操作 + 会话列表 + 历史记录。
 
@@ -24,12 +24,12 @@ v0.2.0 · 50 项单测全绿（`node --test test/*.test.mjs`：时间引擎 13 +
 | `src/index.js` | Host 插件入口：包装 `agent.followup/steer`、`agent/created` 监听、定时推进、同源接口 `/api/gaofeng-guard/*`、设置/状态/日志落盘 |
 | `client.js` | Web 客户端：设置页「高峰守卫」（含模型复选框）、侧边栏入口与面板、会话头部状态（`conversation.session.header.actions`，仅本会话被高峰冻结/临近高峰时显示，已放行的会话不显示）、输入区悬浮状态胶囊与高峰横幅（`conversation.input.overlay`） |
 | `cordis.patch.yml` | 插件挂载补丁 |
-| `test/schedule.test.mjs` | 时间引擎单测（10 项，含 `models` 清洗） |
+| `test/schedule.test.mjs` | 时间引擎单测（13 项，含 `models` 清洗、`parseHolidayCn`、节假日表优先级） |
 | `test/gate.test.mjs` | 门禁状态机单测（8 项，含「勾选的参与，未勾选的不参与」） |
-| `test/plugin.test.mjs` | 插件入口集成测试（2 项：冻结 → 暂存 → 放行 → 撤销 → 落盘 → 鉴权；`GET /models` 目录 + `POST /config` 落盘 + 无 llm 服务回退） |
+| `test/plugin.test.mjs` | 插件入口集成测试（7 项：冻结 → 暂存 → 放行 → 撤销 → 落盘 → 鉴权；`GET /models` 目录 + `POST /config` 落盘 + 无 llm 服务回退；重载暂存不丢；节假日自动获取/失败回退/6 小时节流/文件热重载） |
 | `test/features.test.mjs` | 新功能单测（13 项：节假日文件/覆盖提醒/下一高峰、会话提前量、today 放行、永久放行复核、放行此条并继续、合并放行与失败回滚、模型通配、今日摘要） |
 | `test/routes.test.mjs` | 新接口集成测试（1 项：/review、/session-lead、/release(today)、/release-item(andContinue)、/release-merged、holidayFile 读写） |
-| `test/client.test.mjs` | 客户端纯逻辑单测（9 项：模型通配、整组通配勾选、头部状态、胶囊状态、横幅状态、会话标签、暂存分组、今日摘要、日志文案） |
+| `test/client.test.mjs` | 客户端纯逻辑单测（12 项：模型通配、整组通配勾选、头部状态、胶囊状态、横幅状态、会话标签、暂存分组、复核可见性、今日摘要、日志文案、节假日开关文案） |
 
 ## 运行
 
@@ -44,7 +44,7 @@ node --check src/index.js && node --check src/gate.js && node --check src/schedu
 
 `$DSH_HOME/plugin-data/dsh-gaofeng-guard/`（可用环境变量 `GAOFENG_GUARD_DATA_DIR` 覆盖）：
 
-- `settings.json` 配置（开关、时段、提前量、模型范围、自动放行、模拟阶段、节假日覆盖、文案）
+- `settings.json` 配置（开关、时段、提前量、模型范围、自动放行、模拟阶段、节假日覆盖 / `holidaysAuto` 自动获取表、文案）
 - `state.json` 会话放行状态与暂存消息台账
 - `log.jsonl` 操作日志（超过 4 MB 轮转为 `log.1.jsonl`）
 
@@ -62,3 +62,4 @@ node --check src/index.js && node --check src/gate.js && node --check src/schedu
 - `POST /api/gaofeng-guard/release-all`
 - `POST /api/gaofeng-guard/remove-item` `{ itemId }`
 - `POST /api/gaofeng-guard/wrap-now`
+- `POST /api/gaofeng-guard/holidays-sync`（手动强制同步缺失年份的节假日表）

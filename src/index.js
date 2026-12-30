@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Gate, CANCEL_REASON, PLUGIN_ID } from './gate.js'
-import { DEFAULT_CONFIG, holidaySyncYears, nextTransition, parseHolidayCn, parseHolidayFile, sanitizeConfig } from './schedule.js'
+import { DEFAULT_CONFIG, holidaySyncYears, holidayTable, nextTransition, parseHolidayCn, parseHolidayFile, sanitizeConfig } from './schedule.js'
 
 export const name = PLUGIN_ID
 export const inject = ['webServer']
@@ -326,6 +326,9 @@ export function apply(ctx, pluginConfig) {
   }
 
   let holidayFileError = ''
+  let holidayFileStamp = ''
+  /** 上一次从外部节假日文件合并进 holidays 的内容（用于文件变化时先剔除旧文件条目再合并新条目） */
+  let holidayFileApplied = {}
   const HOLIDAY_SYNC_RETRY_MS = 6 * 3600 * 1000
   const HOLIDAY_SYNC_TIMEOUT_MS = 8000
   const HOLIDAY_SYNC_SOURCES = [
@@ -427,23 +430,103 @@ export function apply(ctx, pluginConfig) {
     }
   }
 
+  function holidayFileStampOf(file) {
+    try {
+      const st = statSync(file)
+      return `${st.mtimeMs}:${st.size}`
+    } catch {
+      return ''
+    }
+  }
+
+  /** 从 holidays 里剔除上一次外部文件贡献的日期（保留手动填写的其它日期）。 */
+  function stripApplied(holidays, applied) {
+    const out = {}
+    for (const [year, v] of Object.entries(holidays && typeof holidays === 'object' ? holidays : {})) {
+      const old = applied && applied[year]
+      if (!old) {
+        out[year] = v
+        continue
+      }
+      const oldH = new Set(old.holidays || [])
+      const oldW = new Set(old.workdays || [])
+      const hs = (Array.isArray(v?.holidays) ? v.holidays : []).filter((d) => !oldH.has(d))
+      const ws = (Array.isArray(v?.workdays) ? v.workdays : []).filter((d) => !oldW.has(d))
+      if (hs.length || ws.length) out[year] = { holidays: hs, workdays: ws }
+    }
+    return out
+  }
+
   /** 配置里填了外部节假日文件时，读出来合并进 holidays；读失败只记录错误，不挡保存。 */
   function applyHolidayFile(patch) {
     const file = typeof patch?.holidayFile === 'string' ? patch.holidayFile.trim() : ''
     if (file === '') {
       holidayFileError = ''
+      holidayFileStamp = ''
+      const hadApplied = Object.keys(holidayFileApplied).length > 0
+      const prevApplied = holidayFileApplied
+      holidayFileApplied = {}
+      if (hadApplied && patch && patch.holidays && typeof patch.holidays === 'object') {
+        return { ...patch, holidays: stripApplied(patch.holidays, prevApplied) }
+      }
       return patch
     }
+    holidayFileStamp = holidayFileStampOf(file)
     try {
       const parsed = parseHolidayFile(readFileSync(file, 'utf8'))
       holidayFileError = ''
-      const holidays = { ...(patch.holidays && typeof patch.holidays === 'object' ? patch.holidays : {}), ...parsed }
+      const source = patch.holidays && typeof patch.holidays === 'object'
+        ? stripApplied(patch.holidays, holidayFileApplied)
+        : {}
+      const holidays = { ...source, ...parsed }
+      holidayFileApplied = parsed
       return { ...patch, holidays }
     } catch (error) {
       holidayFileError = `读取节假日文件失败：${String(error?.message || error)}`
       log({ type: 'error', where: 'holiday-file', message: holidayFileError })
       return patch
     }
+  }
+
+  /** 外部节假日文件变了（mtime/size 变化）就自动重读并合并进 holidays，不用再点保存。 */
+  function checkHolidayFile() {
+    try {
+      const file = typeof gate.config.holidayFile === 'string' ? gate.config.holidayFile.trim() : ''
+      if (file === '') {
+        holidayFileStamp = ''
+        return
+      }
+      const stamp = holidayFileStampOf(file)
+      if (stamp === '' || stamp === holidayFileStamp) return
+      holidayFileStamp = stamp
+      try {
+        const parsed = parseHolidayFile(readFileSync(file, 'utf8'))
+        holidayFileError = ''
+        const source = stripApplied(gate.config.holidays, holidayFileApplied)
+        const holidays = { ...source, ...parsed }
+        holidayFileApplied = parsed
+        gate.updateConfig({ holidays })
+        log({ type: 'holiday-file-reload', years: Object.keys(parsed).sort() })
+      } catch (error) {
+        holidayFileError = `读取节假日文件失败：${String(error?.message || error)}`
+        log({ type: 'error', where: 'holiday-file', message: holidayFileError })
+      }
+    } catch {
+      /* 文件检查失败不影响门禁 */
+    }
+  }
+
+  /** 当前生效的节假日表（内置 < 自动获取 < 手动覆盖），按年份排序，带来源。 */
+  function effectiveHolidayTable() {
+    const table = holidayTable(gate.config)
+    const manual = gate.config.holidays && typeof gate.config.holidays === 'object' ? gate.config.holidays : {}
+    const auto = gate.config.holidaysAuto && typeof gate.config.holidaysAuto === 'object' ? gate.config.holidaysAuto : {}
+    return Object.keys(table).sort().map((year) => ({
+      year,
+      holidays: table[year].holidays,
+      workdays: table[year].workdays,
+      source: manual[year] ? 'manual' : auto[year] ? 'auto' : 'builtin',
+    }))
   }
 
   function decorate(snap) {
@@ -454,6 +537,7 @@ export function apply(ctx, pluginConfig) {
       holidaySync: holidaySync || null,
       holidayAutoYears: Object.keys(gate.config.holidaysAuto || {}).sort(),
       holidaySyncYears: holidaySyncYears(host.now(), gate.config),
+      holidayEffective: effectiveHolidayTable(),
     }
   }
 
@@ -520,6 +604,7 @@ export function apply(ctx, pluginConfig) {
   let timer = null
 
   function tick() {
+    checkHolidayFile()
     try {
       gate.evaluate(host.now())
     } catch (error) {
@@ -557,6 +642,7 @@ export function apply(ctx, pluginConfig) {
       return sendJson(res, 200, { ok: true, data: await host.listModels() })
     }
     if (req.method === 'GET' && (sub === '/' || sub === '/state')) {
+      checkHolidayFile()
       return sendJson(res, 200, { ok: true, data: decorate(gate.evaluate(host.now())) })
     }
     if (req.method !== 'POST') throw httpError(405, 'METHOD_NOT_ALLOWED', '只支持 GET /state 与 POST 操作')
@@ -664,7 +750,7 @@ export function apply(ctx, pluginConfig) {
     })
     // 5) 定时器
     scheduleNext()
-    log({ type: 'start', version: '0.2.0', dir, phase: gate.phase })
+    log({ type: 'start', version: '0.3.0', dir, phase: gate.phase })
     return () => {
       if (timer) clearTimeout(timer)
       timer = null

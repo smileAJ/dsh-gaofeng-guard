@@ -5,7 +5,7 @@ DSH 插件：按 DeepSeek 峰谷时段控制对话框工作时间（临近高峰
 ## 入口 / 怎么跑
 
 - 源码：`src/schedule.js`（时间引擎）、`src/gate.js`（门禁状态机）、`src/index.js`（Host 插件入口 + HTTP 接口）、`client.js`（侧栏面板 + 输入区悬浮簇 + 设置页）。
-- 验收命令：`node --test test/*.test.mjs`（当前 50 项全绿）。
+- 验收命令：`node --test test/*.test.mjs`（当前 54 项全绿）。
 - 安装：已以 `@local/dsh-gaofeng-guard` 链接进 `desktop` profile（`~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles`）。
 - 数据目录：`~/.dsh/plugin-data/dsh-gaofeng-guard/`（`settings.json` 配置、`state.json` 状态、`log.jsonl` 操作日志）；测试用 `GAOFENG_GUARD_DATA_DIR` 指向临时目录。
 

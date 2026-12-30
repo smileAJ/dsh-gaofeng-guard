@@ -299,6 +299,14 @@
         reviewVisibleOf: function (row) {
           return !!(row && row.exemptAlways && row.exemptReviewDue);
         },
+        holidayLabelOf: function (snap) {
+          const years = (snap && Array.isArray(snap.holidayEffective) ? snap.holidayEffective : [])
+            .map(function (x) { return String(x && x.year || ''); })
+            .filter(Boolean);
+          return years.length > 0
+            ? '周末与法定节假日按闲时（含 ' + years.join('、') + ' 年表）'
+            : '周末与法定节假日按闲时';
+        },
         todaySummaryOf: function (snap) {
           const c = (snap && snap.today && snap.today.counts) || {};
           return [
@@ -334,6 +342,9 @@
             case 'remove-item': return '移除暂存消息 ' + String(e.itemId || '').slice(0, 8);
             case 'review': return '复核永久放行 → ' + who;
             case 'lead': return '会话提前量 ' + (e.sessionId || '') + ' → ' + (e.leadMinutes == null ? '跟随全局' : e.leadMinutes + ' 分钟');
+            case 'holiday-sync': return '自动获取节假日表' + (e.ok ? '成功' : '失败') + (e.years && e.years.length ? '：' + e.years.join('、') : '') + (e.error ? '（' + e.error + '）' : '');
+            case 'holiday-sync-failed': return '节假日表同步失败：' + (e.error || '');
+            case 'holiday-file-reload': return '节假日文件已重载：' + (e.years && e.years.length ? e.years.join('、') : '空');
             case 'config': return '更新配置';
             case 'error': return '出错（' + (e.where || '') + '）：' + (e.message || '');
             default: return String(e.type || '');
@@ -833,7 +844,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
                   '闲时自动放行'),
                 h('label', { className: 'gf-check' },
                   h('input', { type: 'checkbox', checked: draft.useOfficialHolidays, onChange: function (e) { patch({ useOfficialHolidays: e.target.checked }); } }),
-                  '周末与法定节假日按闲时（含 2026 年表）')),
+                  logic.holidayLabelOf(snap))),
               h('div', { className: 'gf-split', style: { marginTop: 12 } },
                 h('div', { className: 'gf-field' },
                   h('span', { className: 'gf-label' }, '提前收尾（分钟）'),
@@ -900,6 +911,17 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
                   snap.holidayAutoYears && snap.holidayAutoYears.length ? h('span', { className: 'gf-sub' }, '已自动获取：' + snap.holidayAutoYears.join('、')) : null,
                   snap.holidaySync && snap.holidaySync.at ? h('span', { className: snap.holidaySync.ok ? 'gf-ok' : 'gf-error' }, (snap.holidaySync.ok ? '最近同步 ' : '同步失败 ') + fmtClock(snap.holidaySync.at) + (snap.holidaySync.error ? '：' + snap.holidaySync.error : '')) : null),
                 h('span', { className: 'gf-sub' }, '启动时、定时检查时自动从 holiday-cn 获取缺失年份的法定节假日表（含调休）；失败 6 小时后再试，也可点按钮手动获取。'))),
+              h('div', { className: 'gf-field', style: { marginTop: 12 } },
+                h('span', { className: 'gf-label' }, '当前生效节假日表（内置 < 自动获取 < 手动覆盖）'),
+                snap.holidayEffective && snap.holidayEffective.length
+                  ? h('div', { className: 'gf-holiday-list' }, snap.holidayEffective.map(function (y) {
+                      return h('details', { key: y.year, className: 'gf-adv' },
+                        h('summary', null, y.year + ' 年 · 休 ' + y.holidays.length + ' 天 · 班 ' + y.workdays.length + ' 天（' + ({ builtin: '内置', auto: '自动获取', manual: '手动/文件' }[y.source] || y.source) + '）'),
+                        h('div', { className: 'gf-sub', style: { whiteSpace: 'pre-wrap', marginTop: 4 } },
+                          '休：' + (y.holidays.join('、') || '无') + '\n班：' + (y.workdays.join('、') || '无')));
+                    }))
+                  : h('div', { className: 'gf-empty' }, '未启用法定节假日表'),
+                h('span', { className: 'gf-sub' }, '这是已保存配置合并后的结果；外部节假日文件内容变化时会自动重读并写入日志。')),
 
             h('div', { className: 'gf-card' },
               h('details', { className: 'gf-adv' },

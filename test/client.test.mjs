@@ -160,3 +160,13 @@ test('操作日志文案：各类型都有人话', () => {
   assert.equal(L.logTextOf({ type: 'error', where: 'wrap', message: 'boom' }), '出错（wrap）：boom')
   assert.equal(L.logTextOf(null), '')
 })
+
+test('节假日开关文案按生效表年份动态显示；同步/重载日志有人话', () => {
+  assert.equal(L.holidayLabelOf({ holidayEffective: [{ year: '2026' }, { year: '2027' }] }), '周末与法定节假日按闲时（含 2026、2027 年表）')
+  assert.equal(L.holidayLabelOf({ holidayEffective: [{ year: '2027' }] }), '周末与法定节假日按闲时（含 2027 年表）')
+  assert.equal(L.holidayLabelOf({}), '周末与法定节假日按闲时')
+  assert.equal(L.holidayLabelOf(null), '周末与法定节假日按闲时')
+  assert.equal(L.logTextOf({ type: 'holiday-sync', ok: true, years: ['2027'] }), '自动获取节假日表成功：2027')
+  assert.equal(L.logTextOf({ type: 'holiday-sync', ok: false, error: 'offline' }), '自动获取节假日表失败（offline）')
+  assert.equal(L.logTextOf({ type: 'holiday-file-reload', years: ['2027'] }), '节假日文件已重载：2027')
+})

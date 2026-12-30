@@ -1,0 +1,155 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const src = readFileSync(join(root, 'client.js'), 'utf8')
+
+let loaded = null
+const ReactStub = {
+  createElement: () => null,
+  useState: (v) => [v, () => {}],
+  useEffect: () => {},
+  useCallback: (f) => f,
+  useMemo: (f) => f(),
+  useRef: (v) => ({ current: v }),
+  Component: class { constructor(props) { this.props = props; this.state = {}; } },
+}
+globalThis.window = { __ModuleLoader__: { load: (m) => { loaded = m } } }
+globalThis.document = { getElementById: () => null, createElement: () => ({}), head: { appendChild() {} } }
+new Function(src)()
+const plugin = loaded.factory((name) => (name === 'react' ? ReactStub : {}))
+const L = plugin.__logic
+
+test('模块加载与纯逻辑导出', () => {
+  assert.equal(plugin.name, 'gaofeng-guard')
+  assert.equal(typeof plugin.apply, 'function')
+  assert.equal(typeof L.capsuleStateOf, 'function')
+  assert.equal(typeof L.logTextOf, 'function')
+})
+
+test('模型通配：provider/* 匹配该组全部模型，* 匹配全部', () => {
+  assert.equal(L.providerWildcard('deepseek'), 'deepseek/*')
+  assert.equal(L.modelMatchesList(['deepseek/*'], 'deepseek/deepseek-chat'), true)
+  assert.equal(L.modelMatchesList(['deepseek/*'], 'deepseek/deepseek-reasoner'), true)
+  assert.equal(L.modelMatchesList(['deepseek/*'], 'openai/gpt-5'), false)
+  assert.equal(L.modelMatchesList(['*'], 'anything/at-all'), true)
+  assert.equal(L.modelMatchesList(['deepseek/deepseek-chat'], 'deepseek/deepseek-chat'), true)
+  assert.equal(L.modelMatchesList(['deepseek/deepseek-chat'], 'deepseek/deepseek-reasoner'), false)
+  assert.equal(L.modelMatchesList([], 'deepseek/deepseek-chat'), false)
+})
+
+test('整组通配勾选：勾选换成通配、取消展开成整组模型', () => {
+  const keys = ['deepseek/deepseek-chat', 'deepseek/deepseek-reasoner']
+  const on = L.nextModelsAfterGroupToggle(['openai/gpt-5', 'deepseek/deepseek-chat'], 'deepseek', keys)
+  assert.deepEqual(on, ['openai/gpt-5', 'deepseek/*'])
+  const off = L.nextModelsAfterGroupToggle(on, 'deepseek', keys)
+  assert.deepEqual(off, ['openai/gpt-5', 'deepseek/deepseek-chat', 'deepseek/deepseek-reasoner'])
+})
+
+const NOON = new Date(2026, 11, 30, 12, 0, 0).getTime()
+const snapBase = (over) => Object.assign({
+  enabled: true, phase: 'gaofeng', simulated: false, peakEndAt: NOON, nextChangeAt: NOON, nextPhase: 'open', now: NOON - 3600000,
+  counts: { held: 0, sessions: 1, exempt: 0 },
+  sessions: [], plans: [], today: { day: '2026-12-30', counts: {} }, recentLogs: [], holidayWarning: null,
+}, over)
+const rowBase = (over) => Object.assign({
+  sessionId: 's-a', title: '会话A', live: true, status: 'idle', heldCount: 0, exempt: false, exemptAlways: false, exemptUntil: null,
+  exemptSetAt: null, exemptMode: null, exemptReviewDue: false, waitingRelease: false, frozenAt: null, modelText: 'deepseek/deepseek-chat', leadMinutes: null,
+}, over)
+
+test('头部状态：高峰冻结/临近高峰/待放行/放行后隐藏', () => {
+  assert.equal(L.headerStatusOf(snapBase({ sessions: [rowBase({})] }), 's-a').text, '高峰冻结中')
+  assert.equal(L.headerStatusOf(snapBase({ sessions: [rowBase({ heldCount: 2 })] }), 's-a').text, '高峰冻结中 · 暂存 2 条')
+  assert.equal(L.headerStatusOf(snapBase({ phase: 'gaofeng', sessions: [rowBase({ exempt: true })] }), 's-a'), null)
+  assert.equal(L.headerStatusOf(snapBase({ phase: 'warn', sessions: [rowBase({})] }), 's-a').text.indexOf('临近高峰 · '), 0)
+  assert.equal(L.headerStatusOf(snapBase({ phase: 'open', sessions: [rowBase({ heldCount: 1 })] }), 's-a').text, '待放行 1 条')
+  assert.equal(L.headerStatusOf(snapBase({ phase: 'open', sessions: [rowBase({})] }), 's-a'), null)
+  assert.equal(L.headerStatusOf(snapBase({ enabled: false, sessions: [rowBase({})] }), 's-a'), null)
+  assert.equal(L.headerStatusOf(snapBase({ sessions: [rowBase({})] }), null), null)
+})
+
+test('输入区胶囊：高峰/已放行/永久放行/待复核/临近/闲时/停用', () => {
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [rowBase({})] }), 's-a').text, '高峰 · 已拦')
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [rowBase({ heldCount: 3 })] }), 's-a').text, '高峰暂存 3')
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [rowBase({ exempt: true, exemptUntil: NOON })] }), 's-a').text, '已放行 · 到 12:00')
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [rowBase({ exempt: true, exemptAlways: true })] }), 's-a').text, '已永久放行')
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [rowBase({ exempt: true, exemptAlways: true, exemptReviewDue: true })] }), 's-a').text, '已永久放行 · 待复核')
+  assert.equal(L.capsuleStateOf(snapBase({ phase: 'warn', minutesToNext: 5, sessions: [rowBase({})] }), 's-a').text, '距高峰 5 分钟')
+  assert.equal(L.capsuleStateOf(snapBase({ phase: 'open', sessions: [rowBase({})] }), 's-a').text, '峰谷守卫 · 闲时')
+  assert.equal(L.capsuleStateOf(snapBase({ enabled: false, sessions: [rowBase({})] }), 's-a').text, '峰谷守卫 · 停用')
+  assert.equal(L.capsuleStateOf(snapBase({ sessions: [] }), 's-a').text, '高峰 · 已拦')
+})
+
+test('横幅：高峰未放行才暂停；暂存提示；放行后只有暂存提示', () => {
+  const b1 = L.bannerStateOf(snapBase({ sessions: [rowBase({ heldCount: 2 })] }), 's-a')
+  assert.equal(b1.paused, true)
+  assert.equal(b1.actionLabel, '立即放行')
+  assert.ok(b1.text.indexOf('本会话已暂停，暂存 2 条') >= 0)
+  const b2 = L.bannerStateOf(snapBase({ phase: 'open', sessions: [rowBase({ heldCount: 1 })] }), 's-a')
+  assert.equal(b2.paused, false)
+  assert.equal(b2.actionLabel, '放行暂存')
+  assert.equal(L.bannerStateOf(snapBase({ sessions: [rowBase({ exempt: true, heldCount: 1 })] }), 's-a').paused, false)
+  assert.equal(L.bannerStateOf(snapBase({ sessions: [rowBase({ exempt: true })] }), 's-a'), null)
+  assert.equal(L.bannerStateOf(snapBase({ enabled: false, sessions: [rowBase({})] }), 's-a'), null)
+})
+
+test('会话标签：待复核标黄，reason 历史记录', () => {
+  const tags = L.sessionTagsOf(rowBase({ heldCount: 1, exempt: true, exemptAlways: true, exemptReviewDue: true, waitingRelease: true, frozenAt: 1798596000000 }))
+  const byKey = {}
+  tags.forEach((t) => { byKey[t.key] = t })
+  assert.equal(byKey.st.text, '空闲')
+  assert.equal(byKey.h.text, '暂存 1 条')
+  assert.equal(byKey.e.text, '已放行（永久）· 待复核')
+  assert.equal(byKey.e.className, 'gf-tag is-warn')
+  assert.equal(byKey.w.text, '等待放行')
+  assert.ok(byKey.f.text.indexOf('已冻结') === 0)
+  assert.equal(L.sessionTagsOf(rowBase({ exempt: true, exemptUntil: NOON })).find((t) => t.key === 'e').text, '已放行（至 12:00）')
+  assert.equal(L.sessionTagsOf(null).length, 0)
+})
+
+test('暂存分组：按会话分组，保持计划顺序', () => {
+  const snap = snapBase({
+    plans: [
+      { itemId: 'i1', sessionId: 's-a', sessionTitle: 'A', status: 'held', heldAt: 3 },
+      { itemId: 'i2', sessionId: 's-b', sessionTitle: 'B', status: 'held', heldAt: 2 },
+      { itemId: 'i3', sessionId: 's-a', sessionTitle: 'A', status: 'held', heldAt: 1 },
+      { itemId: 'i4', sessionId: 's-c', sessionTitle: 'C', status: 'released', heldAt: 0 },
+    ],
+  })
+  const g = L.heldGroupsOf(snap)
+  assert.equal(g.length, 2)
+  assert.equal(g[0].sessionId, 's-a')
+  assert.deepEqual(g[0].plans.map((p) => p.itemId), ['i1', 'i3'])
+  assert.equal(g[1].sessionId, 's-b')
+  assert.equal(g[1].plans.length, 1)
+  assert.deepEqual(L.heldGroupsOf(null), [])
+})
+
+test('今日摘要：8 个计数，缺省 0', () => {
+  const t = L.todaySummaryOf(snapBase({ today: { day: '2026-12-30', counts: { wrap: 2, hold: 5, release: 1 } } }))
+  assert.deepEqual(t.map((x) => x.key), ['wrap', 'freeze', 'hold', 'release', 'releaseSession', 'resume', 'revoke', 'review'])
+  const by = {}
+  t.forEach((x) => { by[x.key] = x.value })
+  assert.equal(by.wrap, 2)
+  assert.equal(by.freeze, 0)
+  assert.equal(by.hold, 5)
+  assert.equal(by.release, 1)
+  assert.equal(by.resume, 0)
+  assert.equal(L.todaySummaryOf(null).length, 8)
+})
+
+test('操作日志文案：各类型都有人话', () => {
+  assert.equal(L.logTextOf({ type: 'wrap', title: 'A', minutes: 10, time: '09:00' }), '收尾指令 → A（距高峰 10 分钟，09:00 开始）')
+  assert.equal(L.logTextOf({ type: 'transition', from: 'open', to: 'warn' }), '阶段切换：闲时 → 临近高峰')
+  assert.equal(L.logTextOf({ type: 'freeze', title: 'A' }), '冻结会话 A')
+  assert.equal(L.logTextOf({ type: 'hold', title: 'A', preview: '你好' }), '暂存消息 ← A：你好')
+  assert.equal(L.logTextOf({ type: 'release-merged', title: 'A', count: 3 }), '合并放行 3 条 → A')
+  assert.equal(L.logTextOf({ type: 'release-merged-session', title: 'A', flushed: 2 }), '合并放行并继续 → A（2 条）')
+  assert.equal(L.logTextOf({ type: 'review', title: 'A' }), '复核永久放行 → A')
+  assert.equal(L.logTextOf({ type: 'lead', sessionId: 's-a', leadMinutes: null }), '会话提前量 s-a → 跟随全局')
+  assert.equal(L.logTextOf({ type: 'error', where: 'wrap', message: 'boom' }), '出错（wrap）：boom')
+  assert.equal(L.logTextOf(null), '')
+})

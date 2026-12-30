@@ -1,0 +1,568 @@
+/**
+ * DSH-高峰守卫 · Host 侧插件入口
+ *
+ * 做四件事：
+ *  1. 时间引擎 + 门禁状态机（src/schedule.js / src/gate.js）
+ *  2. 包住每个 Agent 实例的 followup / steer：高峰时新消息改走 inbox 暂存（不唤醒）
+ *  3. 监听 agent/created 自动包装新会话；定时推进阶段（warn 发收尾指令、gaofeng 冻结、open 放行）
+ *  4. 同源 JSON 接口 /api/gaofeng-guard/* 给设置页「高峰守卫」与侧边栏面板用
+ */
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Gate, CANCEL_REASON, PLUGIN_ID } from './gate.js'
+import { DEFAULT_CONFIG, nextTransition, parseHolidayFile, sanitizeConfig } from './schedule.js'
+
+export const name = PLUGIN_ID
+export const inject = ['webServer']
+
+const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
+const ROUTE_PREFIX = '/api/gaofeng-guard'
+const MAX_BODY_BYTES = 64 * 1024
+const LOG_MAX_BYTES = 4 * 1024 * 1024
+const TICK_MAX_MS = 30 * 1000
+
+function resolveDataDir() {
+  if (process.env.GAOFENG_GUARD_DATA_DIR) return process.env.GAOFENG_GUARD_DATA_DIR
+  const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+  return join(home, 'plugin-data', 'dsh-gaofeng-guard')
+}
+
+function readJsonFile(file, fallback) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
+function writeJsonFile(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(data, null, 2))
+  renameSync(tmp, file)
+}
+
+function httpError(status, code, message) {
+  return Object.assign(new Error(message), { status, code })
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'content-length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        reject(httpError(413, 'PAYLOAD_TOO_LARGE', '请求体过大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim()
+      if (text === '') return resolve({})
+      try {
+        const value = JSON.parse(text)
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+          return reject(httpError(400, 'BAD_REQUEST', '请求体必须是 JSON 对象'))
+        }
+        resolve(value)
+      } catch {
+        reject(httpError(400, 'BAD_REQUEST', '请求体不是合法 JSON'))
+      }
+    })
+    req.on('error', (error) => reject(error))
+  })
+}
+
+// ---- 运行时适配器 ---------------------------------------------------------
+
+function createHost(ctx, log) {
+  const originals = new WeakMap()
+
+  function agentsService() {
+    try {
+      return ctx.get('agents')
+    } catch {
+      return undefined
+    }
+  }
+
+  function originalsOf(agent) {
+    let o = originals.get(agent)
+    if (!o) {
+      o = {
+        followup: typeof agent.followup === 'function' ? agent.followup.bind(agent) : null,
+        steer: typeof agent.steer === 'function' ? agent.steer.bind(agent) : null,
+        send: typeof agent.send === 'function' ? agent.send.bind(agent) : null,
+        cancel: typeof agent.cancel === 'function' ? agent.cancel.bind(agent) : null,
+      }
+      originals.set(agent, o)
+    }
+    return o
+  }
+
+  function titleOf(agent) {
+    try {
+      const svc = ctx.get('sessionTitle')
+      const snap = svc?.get?.(agent.session)
+      if (snap && typeof snap.title === 'string' && snap.title !== '') return snap.title
+    } catch {
+      /* 标题服务不可用不影响门禁 */
+    }
+    return ''
+  }
+
+  function infoOf(agent) {
+    const header = agent.session?.header || {}
+    const sessionId = String(agent.id ?? header.id ?? '')
+    const isSubagent = header.origin === 'subagent' || (Number(header.delegationDepth) || 0) > 0
+    const parentSessionId = isSubagent && header.parentSession != null ? String(header.parentSession) : null
+    let provider = ''
+    let model = ''
+    try {
+      const sel = agent.model?.current?.()
+      if (sel) {
+        provider = String(sel.provider || '')
+        model = String(sel.model || '')
+      }
+    } catch {
+      /* 忽略 */
+    }
+    if (provider === '' && model === '') {
+      try {
+        const opts = agent.options || {}
+        provider = String(opts.provider || '')
+        model = String(opts.model || '')
+      } catch {
+        /* 忽略 */
+      }
+    }
+    const modelText = [provider, model].filter(Boolean).join(' ')
+    return {
+      agent,
+      sessionId,
+      title: titleOf(agent),
+      status: agent.status,
+      isSubagent,
+      parentSessionId,
+      provider,
+      model,
+      modelText,
+    }
+  }
+
+  function listAgents() {
+    const svc = agentsService()
+    if (!svc || typeof svc.list !== 'function') return []
+    const out = []
+    for (const agent of svc.list()) {
+      try {
+        out.push(infoOf(agent))
+      } catch (error) {
+        log({ type: 'error', where: 'infoOf', message: String(error?.message || error) })
+      }
+    }
+    return out
+  }
+
+  function find(sessionId) {
+    const svc = agentsService()
+    if (!svc || typeof svc.get !== 'function') return null
+    try {
+      const agent = svc.get(sessionId)
+      return agent ? infoOf(agent) : null
+    } catch {
+      return null
+    }
+  }
+
+  function inboxMessage(agent, itemId) {
+    const inbox = agent?.inbox
+    if (!inbox) return null
+    for (const list of [inbox.nextStep, inbox.nextTurn]) {
+      const found = (list || []).find((m) => m && m.id === itemId)
+      if (found) return found
+    }
+    return null
+  }
+
+  function inboxRemove(agent, itemId) {
+    return Boolean(agent?.inbox?.remove?.(itemId))
+  }
+
+  function enqueue(agent, msg) {
+    const o = originalsOf(agent)
+    if (!o.send) throw new Error('agent.send 不可用')
+    o.send(msg, 'next-turn', false)
+  }
+
+  function deliver(agent, msg, kind) {
+    const o = originalsOf(agent)
+    if (kind === 'steer' && agent.status === 'running' && o.steer) {
+      o.steer(msg)
+      return
+    }
+    if (o.followup) {
+      o.followup(msg)
+      return
+    }
+    if (o.send) {
+      o.send(msg, 'next-turn', true)
+      return
+    }
+    throw new Error('agent.followup 不可用')
+  }
+
+  function cancel(agent, reason) {
+    const o = originalsOf(agent)
+    if (!o.cancel) throw new Error('agent.cancel 不可用')
+    o.cancel({ kind: 'hook', reason }, { keepInbox: true })
+  }
+
+  function makeMessage(text) {
+    return {
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: String(text) }],
+      source: { kind: 'user' },
+    }
+  }
+
+  /** 从 DSH 的 llm 服务实时读取模型目录（provider 分组）。 */
+  async function listModels() {
+    let llm
+    try {
+      llm = ctx.get('llm')
+    } catch {
+      llm = undefined
+    }
+    if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') {
+      return { groups: [], failures: [{ id: '', name: 'llm', message: 'DSH 模型服务（llm）不可用' }] }
+    }
+    let providers = []
+    try {
+      providers = llm.listProviders() || []
+    } catch (error) {
+      return { groups: [], failures: [{ id: '', name: 'llm', message: String(error?.message || error) }] }
+    }
+    const groups = []
+    const failures = []
+    for (const p of providers) {
+      try {
+        const models = (await llm.listModels(p.id)) || []
+        groups.push({
+          id: String(p.id),
+          name: String(p.name || p.id),
+          models: models.map((m) => ({ id: String(m.id), name: String(m.name || m.id) })),
+        })
+      } catch (error) {
+        failures.push({ id: String(p.id), name: String(p.name || p.id), message: String(error?.message || error) })
+      }
+    }
+    return { groups, failures }
+  }
+
+  return {
+    now: () => Date.now(),
+    listAgents,
+    find,
+    listModels,
+    originalsOf,
+    inboxMessage,
+    inboxRemove,
+    enqueue,
+    deliver,
+    cancel,
+    makeMessage,
+  }
+}
+
+// ---- 插件入口 -------------------------------------------------------------
+
+export function apply(ctx, pluginConfig) {
+  const dir = resolveDataDir()
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch {
+    /* 目录建不了，后面写盘会记录错误 */
+  }
+  const files = {
+    config: join(dir, 'settings.json'),
+    state: join(dir, 'state.json'),
+    log: join(dir, 'log.jsonl'),
+  }
+
+  const recentLogs = []
+  const log = (entry) => {
+    try {
+      const record = { at: new Date().toISOString(), ...entry }
+      recentLogs.push(record)
+      if (recentLogs.length > 60) recentLogs.shift()
+      const line = JSON.stringify(record)
+      try {
+        if (statSync(files.log).size > LOG_MAX_BYTES) renameSync(files.log, join(dir, 'log.1.jsonl'))
+      } catch {
+        /* 日志还不存在 */
+      }
+      appendFileSync(files.log, `${line}\n`)
+    } catch {
+      /* 日志写不了不影响门禁 */
+    }
+  }
+
+  let holidayFileError = ''
+  /** 配置里填了外部节假日文件时，读出来合并进 holidays；读失败只记录错误，不挡保存。 */
+  function applyHolidayFile(patch) {
+    const file = typeof patch?.holidayFile === 'string' ? patch.holidayFile.trim() : ''
+    if (file === '') {
+      holidayFileError = ''
+      return patch
+    }
+    try {
+      const parsed = parseHolidayFile(readFileSync(file, 'utf8'))
+      holidayFileError = ''
+      const holidays = { ...(patch.holidays && typeof patch.holidays === 'object' ? patch.holidays : {}), ...parsed }
+      return { ...patch, holidays }
+    } catch (error) {
+      holidayFileError = `读取节假日文件失败：${String(error?.message || error)}`
+      log({ type: 'error', where: 'holiday-file', message: holidayFileError })
+      return patch
+    }
+  }
+
+  function decorate(snap) {
+    return { ...snap, recentLogs: recentLogs.slice(-20), holidayFileError: holidayFileError || null }
+  }
+
+  const savedConfig = readJsonFile(files.config, null)
+  const savedState = readJsonFile(files.state, null)
+  const baseConfig = savedConfig ? sanitizeConfig(savedConfig, DEFAULT_CONFIG) : sanitizeConfig(pluginConfig || {}, DEFAULT_CONFIG)
+  const initialConfig = sanitizeConfig(applyHolidayFile(baseConfig), DEFAULT_CONFIG)
+  const host = createHost(ctx, log)
+  const gate = new Gate({ host, config: initialConfig, state: savedState || undefined, log })
+  gate.setSave(() => {
+    writeJsonFile(files.config, gate.config)
+    writeJsonFile(files.state, gate.state)
+  })
+
+  // ---- 实例方法包装 ----
+  const wrapped = new WeakSet()
+
+  function intercept(agent, msg, kind, original) {
+    let info = null
+    try {
+      info = infoOfSafe(agent)
+    } catch {
+      info = null
+    }
+    if (info) {
+      try {
+        if (gate.shouldHold(info)) {
+          gate.holdMessage(info, msg, kind)
+          return
+        }
+      } catch (error) {
+        log({ type: 'error', where: 'intercept', message: String(error?.message || error) })
+      }
+    }
+    original(msg)
+    if (info) {
+      try {
+        gate.afterPass(info)
+      } catch (error) {
+        log({ type: 'error', where: 'afterPass', message: String(error?.message || error) })
+      }
+    }
+  }
+
+  function infoOfSafe(agent) {
+    const list = host.listAgents()
+    return list.find((i) => i.agent === agent) || null
+  }
+
+  function wrapAgent(agent) {
+    if (!agent || wrapped.has(agent)) return
+    const o = host.originalsOf(agent)
+    if (!o.followup || !o.steer || !o.send) return
+    try {
+      agent.followup = (msg) => intercept(agent, msg, 'followup', o.followup)
+      agent.steer = (msg) => intercept(agent, msg, 'steer', o.steer)
+      wrapped.add(agent)
+    } catch (error) {
+      log({ type: 'error', where: 'wrap', message: String(error?.message || error) })
+    }
+  }
+
+  let offCreated = null
+  let timer = null
+
+  function tick() {
+    try {
+      gate.evaluate(host.now())
+    } catch (error) {
+      log({ type: 'error', where: 'tick', message: String(error?.message || error) })
+    }
+  }
+
+  function scheduleNext() {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    let delay = TICK_MAX_MS
+    try {
+      const now = host.now()
+      const next = nextTransition(now, gate.config)
+      if (next) delay = Math.max(500, Math.min(TICK_MAX_MS, next.at - now + 250))
+    } catch {
+      delay = TICK_MAX_MS
+    }
+    timer = setTimeout(() => {
+      timer = null
+      tick()
+      scheduleNext()
+    }, delay)
+    if (typeof timer.unref === 'function') timer.unref()
+  }
+
+  // ---- 路由 ----
+  async function route(req, res) {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    const sub = url.pathname.slice(ROUTE_PREFIX.length).replace(/\/+$/, '') || '/'
+    if (req.method === 'GET' && sub === '/models') {
+      return sendJson(res, 200, { ok: true, data: await host.listModels() })
+    }
+    if (req.method === 'GET' && (sub === '/' || sub === '/state')) {
+      return sendJson(res, 200, { ok: true, data: decorate(gate.evaluate(host.now())) })
+    }
+    if (req.method !== 'POST') throw httpError(405, 'METHOD_NOT_ALLOWED', '只支持 GET /state 与 POST 操作')
+    if (String(req.headers['x-gaofeng-guard'] || '') !== '1') {
+      throw httpError(403, 'FORBIDDEN', '请从高峰守卫界面发起请求')
+    }
+    const body = await readJsonBody(req)
+    let data
+    switch (sub) {
+      case '/config':
+        data = gate.updateConfig(applyHolidayFile(body))
+        scheduleNext()
+        break
+      case '/release': {
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
+        const mode = body.mode === 'always' ? 'always' : body.mode === 'today' ? 'today' : 'window'
+        data = gate.releaseSession(body.sessionId, mode)
+        break
+      }
+      case '/review': {
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
+        data = gate.reviewSession(body.sessionId)
+        break
+      }
+      case '/revoke': {
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
+        data = gate.revokeSession(body.sessionId)
+        break
+      }
+      case '/release-item': {
+        if (typeof body.itemId !== 'string' || body.itemId === '') throw httpError(400, 'BAD_REQUEST', '缺少 itemId')
+        data = gate.releaseItem(body.itemId, { continue: body.andContinue === true })
+        break
+      }
+      case '/release-merged': {
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
+        data = gate.releaseMerged(body.sessionId)
+        break
+      }
+      case '/session-lead': {
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') throw httpError(400, 'BAD_REQUEST', '缺少 sessionId')
+        data = gate.setSessionLead(body.sessionId, body.minutes === undefined ? null : body.minutes)
+        break
+      }
+      case '/release-all':
+        data = gate.releaseAll()
+        break
+      case '/remove-item': {
+        if (typeof body.itemId !== 'string' || body.itemId === '') throw httpError(400, 'BAD_REQUEST', '缺少 itemId')
+        data = gate.removeItem(body.itemId)
+        break
+      }
+      case '/wrap-now':
+        data = gate.wrapNow()
+        break
+      default:
+        throw httpError(404, 'NOT_FOUND', `未知接口：${sub}`)
+    }
+    return sendJson(res, 200, { ok: true, data: decorate(data) })
+  }
+
+  ctx.effect(() => {
+    // 1) 已存在的会话先包装
+    try {
+      const svc = ctx.get('agents')
+      for (const agent of svc?.list?.() || []) wrapAgent(agent)
+    } catch (error) {
+      log({ type: 'error', where: 'startup', message: String(error?.message || error) })
+    }
+    // 2) 新会话自动包装
+    try {
+      const dispose = ctx.on('agent/created', (payload) => {
+        try {
+          wrapAgent(payload?.agent)
+        } catch (error) {
+          log({ type: 'error', where: 'agent-created', message: String(error?.message || error) })
+        }
+      })
+      offCreated = typeof dispose === 'function' ? dispose : null
+    } catch (error) {
+      log({ type: 'error', where: 'listen', message: String(error?.message || error) })
+    }
+    // 3) 启动即对齐当前阶段（例如重启时正在高峰）
+    tick()
+    // 4) 路由
+    const disposeRoute = ctx.webServer.register({
+      name: 'gaofeng-guard',
+      kind: 'prefix',
+      path: ROUTE_PREFIX,
+      handler: async (req, res) => {
+        try {
+          await route(req, res)
+        } catch (error) {
+          const status = Number(error?.status) || 400
+          sendJson(res, status, { ok: false, error: { code: error?.code || 'ERROR', message: String(error?.message || error) } })
+        }
+      },
+    })
+    // 5) 定时器
+    scheduleNext()
+    log({ type: 'start', version: '0.2.0', dir, phase: gate.phase })
+    return () => {
+      if (timer) clearTimeout(timer)
+      timer = null
+      try {
+        offCreated?.()
+      } catch {
+        /* 忽略 */
+      }
+      offCreated = null
+      try {
+        if (typeof disposeRoute === 'function') disposeRoute()
+      } catch {
+        /* 忽略 */
+      }
+    }
+  }, 'gaofeng-guard')
+}

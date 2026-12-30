@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-gaofeng-guard
+      name: '@local/dsh-gaofeng-guard'
+      config: {}

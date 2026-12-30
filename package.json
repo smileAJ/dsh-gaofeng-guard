@@ -1,0 +1,32 @@
+{
+  "name": "@local/dsh-gaofeng-guard",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH-高峰守卫：控制对话框在 DeepSeek 高峰时段暂停、临近高峰收尾、闲时自动放行，并支持按会话手动放行",
+  "scripts": {
+    "check": "node --check src/schedule.js && node --check src/gate.js && node --check src/index.js && node --check client.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "src",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

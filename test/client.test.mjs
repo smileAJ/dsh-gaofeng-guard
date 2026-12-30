@@ -128,6 +128,13 @@ test('暂存分组：按会话分组，保持计划顺序', () => {
   assert.deepEqual(L.heldGroupsOf(null), [])
 })
 
+test('复核按钮可见性：只在待复核时显示', () => {
+  assert.equal(L.reviewVisibleOf({ exemptAlways: true, exemptReviewDue: true }), true)
+  assert.equal(L.reviewVisibleOf({ exemptAlways: true, exemptReviewDue: false }), false)
+  assert.equal(L.reviewVisibleOf({ exemptAlways: false, exemptReviewDue: true }), false)
+  assert.equal(L.reviewVisibleOf(null), false)
+})
+
 test('今日摘要：8 个计数，缺省 0', () => {
   const t = L.todaySummaryOf(snapBase({ today: { day: '2026-12-30', counts: { wrap: 2, hold: 5, release: 1 } } }))
   assert.deepEqual(t.map((x) => x.key), ['wrap', 'freeze', 'hold', 'release', 'releaseSession', 'resume', 'revoke', 'review'])

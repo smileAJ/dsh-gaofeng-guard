@@ -210,3 +210,37 @@ test('模型目录接口：从 DSH llm 服务实时读取 provider 分组，勾�
   dispose()
   ctx2.dispose()
 })
+
+test('插件重载后暂存不丢：重启加载 state.json，暂存仍在并可放行', async () => {
+  const prevDir = process.env.GAOFENG_GUARD_DATA_DIR
+  const dir2 = mkdtempSync(join(tmpdir(), 'gaofeng-reload-'))
+  writeFileSync(join(dir2, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'gaofeng', leadMinutes: 10, autoResume: true }))
+  process.env.GAOFENG_GUARD_DATA_DIR = dir2
+  try {
+    const a1 = makeAgent('sess-r', 'idle')
+    const one = makeCtx([a1])
+    plugin.apply(one.ctx, {})
+    const msg = { id: randomUUID(), role: 'user', content: [{ type: 'text', text: '重启前暂存' }], source: { kind: 'user' } }
+    a1.followup(msg)
+    assert.ok(a1.nextTurn.includes(msg), '高峰消息先进 inbox 暂存')
+    const onDisk = JSON.parse(readFileSync(join(dir2, 'state.json'), 'utf8'))
+    assert.equal(onDisk.plans.length, 1)
+    assert.equal(onDisk.plans[0].status, 'held')
+    assert.equal(onDisk.plans[0].itemId, msg.id)
+    one.dispose()
+
+    // 模拟重启：新 agent 带着落盘的 inbox 消息回来，state 从 state.json 加载
+    const a2 = makeAgent('sess-r', 'idle')
+    a2.nextTurn.push(msg)
+    const two = makeCtx([a2])
+    plugin.apply(two.ctx, {})
+    let r = await call(two.routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+    assert.equal(r.json.data.counts.held, 1, '重载后暂存仍在')
+    r = await call(two.routes, 'POST', '/api/gaofeng-guard/release', { sessionId: 'sess-r', mode: 'window' })
+    assert.equal(r.status, 200)
+    assert.ok(a2.nextTurn.includes(msg), '重载后暂存消息仍能放行送达')
+    two.dispose()
+  } finally {
+    process.env.GAOFENG_GUARD_DATA_DIR = prevDir
+  }
+})

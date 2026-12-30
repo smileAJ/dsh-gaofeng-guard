@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-v0.2.0 · 44 项单测全绿（`node --test test/*.test.mjs`：时间引擎 11 + 门禁 8 + 插件入口 2 + 新功能 13 + 新接口 1 + 客户端纯逻辑 9）。已装进 `desktop` profile，热重载生效，**默认停用**（`~/.dsh/plugin-data/dsh-gaofeng-guard/settings.json` 里 `enabled: false`），在「设置 → 高峰守卫」打开开关后才开始管会话。
+v0.2.0 · 46 项单测全绿（`node --test test/*.test.mjs`：时间引擎 10 + 门禁 8 + 插件入口 3 + 新功能 13 + 新接口 1 + 客户端纯逻辑 11）。已装进 `desktop` profile，热重载生效，**默认停用**（`~/.dsh/plugin-data/dsh-gaofeng-guard/settings.json` 里 `enabled: false`），在「设置 → 高峰守卫」打开开关后才开始管会话。
 
 - 模型范围：设置页从 DSH 实时模型目录（`ctx.llm.listProviders/listModels`）按 provider 分组列出复选框，勾选的参与守卫、未勾选的不参与（`config.models` 为 `provider/model` 键数组；为空数组=全部不参与；`null` 时退回旧的 `modelPattern` 子串规则）。
 - 输入区：`conversation.input.overlay` 悬浮簇（输入卡片右上角上方，右对齐）：左为高峰横幅（高峰未放行或暂存>0 时出现，胶囊样式，带「立即放行」），右为状态胶囊（停用 / 闲时 / 距高峰 N 分钟 / 高峰暂存 N / 已放行·到 HH:MM / 已永久放行 / 已永久放行·待复核，点开菜单：放行到闲时、放行到下次高峰前、永久放行、复核永久放行、撤销放行、合并放行暂存、立即收尾）。

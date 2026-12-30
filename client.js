@@ -295,6 +295,10 @@
           });
           return groups;
         },
+        // 复核按钮只在「待复核」时出现；复核过或没到期就隐藏
+        reviewVisibleOf: function (row) {
+          return !!(row && row.exemptAlways && row.exemptReviewDue);
+        },
         todaySummaryOf: function (snap) {
           const c = (snap && snap.today && snap.today.counts) || {};
           return [
@@ -456,10 +460,10 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         });
         const buttons = [];
         if (row.exempt) {
-          if (row.exemptAlways) {
+          if (logic.reviewVisibleOf(row)) {
             buttons.push(h('button', {
               key: 'review',
-              className: 'gf-btn gf-btn-sm' + (row.exemptReviewDue ? ' gf-btn-primary' : ''),
+              className: 'gf-btn gf-btn-sm gf-btn-primary',
               disabled: busy,
               title: '复核：永久放行从此刻起重新计时',
               onClick: function () { actions.run('review:' + row.sessionId, '/review', { sessionId: row.sessionId }); },
@@ -1001,7 +1005,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
             items.push(h('button', { key: 'a', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('release', '/release', { sessionId: sid, mode: 'always' }); } }, '永久放行'));
           }
           if (exempt) {
-            if (cs.exemptAlways) items.push(h('button', { key: 'rv', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('review', '/review', { sessionId: sid }); } }, '复核永久放行'));
+            if (logic.reviewVisibleOf({ exemptAlways: cs.exemptAlways, exemptReviewDue: cs.reviewDue })) items.push(h('button', { key: 'rv', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('review', '/review', { sessionId: sid }); } }, '复核永久放行'));
             items.push(h('button', { key: 'r', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('revoke', '/revoke', { sessionId: sid }); } }, '撤销放行'));
           }
           if (held > 0) {

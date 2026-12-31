@@ -95,8 +95,8 @@
 - [x] 保存/放行/收回操作有 loading → 成功/失败反馈，失败文案贴近操作处 —— 保存栏显示保存中…/未保存更改/错误 role=alert；按钮 disabled + busy 文案。
 - [x] `prefers-reduced-motion` 下无动画 —— CSS `@media (prefers-reduced-motion: reduce)` 关闭过渡。
 - [x] 全部单测通过，实机截图留证 —— 59 项全绿；暗色实机截图核对面板/设置页/胶囊菜单。
-- [ ] 文字对比度 ≥ 4.5:1（亮/暗两套 token 各抽查状态色与次要文字）—— 沿用 DSH `--dsw-alias-*` 语义色，未做数值抽检。
+- [x] 文字对比度 ≥ 4.5:1 —— 按 DSH 主题实际色值计算：纯状态色在亮色下只有 2.1–2.3:1，已改为 `--gf-*-ink`（状态色向主题主文字色混 55–60%），亮/暗双主题在 bg2/bg3 上均 ≥ 4.76:1（ok 5.0–8.5、warn 4.76–8.9、danger 5.74–10.6）；tertiary 文字亮色 3.71→6.1；主按钮改用 DSH `button-primary-fill` + `label-primary-foreground` 成对 token；`--gf-warn` 修正为 `state-warn-primary`（原写错成 warning-primary 不存在）。
 - [ ] 面板/设置页在 360px 宽无横向滚动；长会话名/消息预览省略号 + title 全文 —— 有 520px 断点与 ellipsis，未在 360px 实机验证。
 - [ ] 空态、加载中、出错三种状态每个区块都有 —— 面板/设置页有空态与错误条，首次加载骨架未单独做。
 - [ ] 胶囊/横幅在计费行存在、右侧栏打开变窄、暗色模式下均不重叠 —— 暗色 1920 宽已确认；亮色、窄宽与横幅出现态未实机截图。
-- [ ] `impeccable` / `unslop` 复核一轮 —— 待做。
+- [x] `impeccable` / `unslop` 复核一轮 —— 子代理复核报 8 项已全部修：胶囊 tone 从未生效（capsuleStateOf 补 `tone`）、头部状态色被层叠覆盖（补 `.gf-header-status.gf-tone-*`）、胶囊 effect 缺依赖数组、disabled 按钮仍响应 hover/active、菜单补 Arrow/Home/End + 打开聚焦首项 + 选后回焦、面板 Hero 去掉 aria-live（避免 4 秒轮询播报倒计时）、历史记录计数与列表口径一致（donePlans）、胶囊菜单显示状态刷新失败；清理死 CSS `.gf-nowrap` / 死 token `--gf-accent-soft` / 死变量 `--gf-color` / 未用 `useMemo`，统一 details 折叠样式、`.gf-mcheck` 间距、`.gf-cap-item` 圆角、`.gf-hero` 内边距、读取配置中样式。

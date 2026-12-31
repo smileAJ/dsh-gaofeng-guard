@@ -10,12 +10,12 @@
     factory(require) {
       const React = require('react');
       const h = React.createElement;
-      const { useState, useEffect, useCallback, useMemo, useRef } = React;
+      const { useState, useEffect, useCallback, useRef } = React;
 
       const API = '/api/gaofeng-guard';
       const PANEL_ID = 'gaofeng-guard';
       const PHASE_TEXT = { open: '闲时', warn: '临近高峰', gaofeng: '高峰' };
-      const PHASE_COLOR = { open: '#16a34a', warn: '#d97706', gaofeng: '#dc2626' };
+      const PHASE_COLOR = { open: 'var(--gf-ok)', warn: 'var(--gf-warn)', gaofeng: 'var(--gf-danger)' };
       const WEEKDAYS = [
         { n: 1, label: '一' }, { n: 2, label: '二' }, { n: 3, label: '三' },
         { n: 4, label: '四' }, { n: 5, label: '五' }, { n: 6, label: '六' }, { n: 0, label: '日' },
@@ -60,9 +60,9 @@
         return durationText(left) + '后进入「' + to + '」（' + fmtHM(snap.nextChangeAt) + '）';
       }
       function phaseBadge(snap) {
-        const color = PHASE_COLOR[snap.phase] || '#64748b';
-        return h('span', { className: 'gf-badge', style: { '--gf-color': color } },
-          h('span', { className: 'gf-dot', style: { background: color } }),
+        const color = PHASE_COLOR[snap.phase] || 'var(--gf-text-3)';
+        return h('span', { className: 'gf-badge', style: { color: color } },
+          h('span', { className: 'gf-dot', style: { background: 'currentColor' } }),
           (snap.label || PHASE_TEXT[snap.phase] || snap.phase));
       }
       function errText(e) { return String((e && e.message) || e || '未知错误'); }
@@ -234,13 +234,13 @@
           const phase = snap.phase;
           if (phase === 'gaofeng') {
             if (exempt) return null;
-            return { color: '#dc2626', text: '高峰冻结中' + (held > 0 ? ' · 暂存 ' + held + ' 条' : '') };
+            return { color: 'var(--gf-danger-ink)', text: '高峰冻结中' + (held > 0 ? ' · 暂存 ' + held + ' 条' : '') };
           }
           if (phase === 'warn') {
             if (exempt) return null;
-            return { color: '#d97706', text: '临近高峰 · ' + nextText(snap) };
+            return { color: 'var(--gf-warn-ink)', text: '临近高峰 · ' + nextText(snap) };
           }
-          if (held > 0) return { color: '#dc2626', text: '待放行 ' + held + ' 条' };
+          if (held > 0) return { color: 'var(--gf-danger-ink)', text: '待放行 ' + held + ' 条' };
           return null;
         },
         capsuleStateOf: function (snap, sid) {
@@ -252,17 +252,18 @@
           const exemptUntil = row ? row.exemptUntil : null;
           const reviewDue = !!(row && row.exemptReviewDue);
           const phase = snap.phase;
-          let color = '#64748b';
+          let color = 'var(--gf-text-3)';
           let text = '峰谷守卫';
           if (!snap.enabled) text = '峰谷守卫 · 停用';
-          else if (phase === 'warn') { color = '#d97706'; text = '距高峰 ' + (snap.minutesToNext == null ? '' : snap.minutesToNext + ' 分钟'); }
+          else if (phase === 'warn') { color = 'var(--gf-warn-ink)'; text = '距高峰 ' + (snap.minutesToNext == null ? '' : snap.minutesToNext + ' 分钟'); }
           else if (phase === 'gaofeng') {
-            if (exemptAlways) { color = '#16a34a'; text = reviewDue ? '已永久放行 · 待复核' : '已永久放行'; }
-            else if (exempt) { color = '#16a34a'; text = '已放行 · 到 ' + fmtHM(exemptUntil || snap.peakEndAt); }
-            else { color = '#dc2626'; text = held > 0 ? '高峰暂存 ' + held : '高峰 · 已拦'; }
+            if (exemptAlways) { color = 'var(--gf-ok-ink)'; text = reviewDue ? '已永久放行 · 待复核' : '已永久放行'; }
+            else if (exempt) { color = 'var(--gf-ok-ink)'; text = '已放行 · 到 ' + fmtHM(exemptUntil || snap.peakEndAt); }
+            else { color = 'var(--gf-danger-ink)'; text = held > 0 ? '高峰暂存 ' + held : '高峰 · 已拦'; }
           } else text = '峰谷守卫 · 闲时';
+          const tone = !snap.enabled ? 'info' : phase === 'warn' ? 'warn' : phase === 'gaofeng' ? (exempt ? 'ok' : 'danger') : 'info';
           return {
-            color: color, text: text, held: held, exempt: exempt, exemptAlways: exemptAlways, exemptUntil: exemptUntil,
+            tone: tone, color: color, text: text, held: held, exempt: exempt, exemptAlways: exemptAlways, exemptUntil: exemptUntil,
             reviewDue: reviewDue, phase: phase, peakEnd: fmtHM(snap.peakEndAt),
             leadMinutes: row ? row.leadMinutes : null,
           };
@@ -382,16 +383,20 @@
   --gf-border-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.42));
   --gf-text:var(--dsw-alias-label-primary,#1f2329);
   --gf-text-2:var(--dsw-alias-label-secondary,#5c6675);
-  --gf-text-3:var(--dsw-alias-label-tertiary,#8a94a3);
-  --gf-accent:var(--dsw-alias-state-business-primary,#2563eb);
-  --gf-accent-fg:#fff;
-  --gf-accent-soft:rgba(37,99,235,.12);
-  --gf-ok:var(--dsw-alias-state-success-primary,#15803d);
-  --gf-ok-soft:rgba(22,163,74,.12);
-  --gf-warn:var(--dsw-alias-state-warning-primary,#b45309);
-  --gf-warn-soft:rgba(217,119,6,.14);
+  --gf-text-3:color-mix(in srgb,var(--dsw-alias-label-tertiary,#8a94a3) 72%,var(--dsw-alias-label-primary,#1f2329));
+  --gf-accent:var(--dsw-alias-button-primary-fill,#2563eb);
+  --gf-accent-fg:var(--dsw-alias-label-primary-foreground,#fff);
+  --gf-accent-hover:var(--dsw-alias-button-primary-hover,#1d4ed8);
+  --gf-ok:var(--dsw-alias-state-success-primary,#22c55e);
+  --gf-warn:var(--dsw-alias-state-warn-primary,#f59e0b);
   --gf-danger:var(--dsw-alias-state-error-primary,#dc2626);
-  --gf-danger-soft:rgba(220,38,38,.12);
+  /* 文字用 ink：把状态色向主题主文字色混，亮/暗主题都能到 4.5:1；圆点/边框仍用原色 */
+  --gf-ok-ink:color-mix(in srgb,var(--gf-ok) 55%,var(--gf-text));
+  --gf-warn-ink:color-mix(in srgb,var(--gf-warn) 55%,var(--gf-text));
+  --gf-danger-ink:color-mix(in srgb,var(--gf-danger) 60%,var(--gf-text));
+  --gf-ok-soft:color-mix(in srgb,var(--gf-ok) 12%,transparent);
+  --gf-warn-soft:color-mix(in srgb,var(--gf-warn) 14%,transparent);
+  --gf-danger-soft:color-mix(in srgb,var(--gf-danger) 12%,transparent);
   --gf-r-sm:8px;--gf-r-md:10px;--gf-r-lg:12px;--gf-r-pill:999px;
   --gf-shadow:0 8px 28px rgba(0,0,0,.18);
   --gf-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -404,7 +409,7 @@
 .gf-page{height:100%;overflow:auto;background:var(--gf-bg)}
 .gf-inner{max-width:880px;margin:0 auto;padding:24px 20px 64px;display:flex;flex-direction:column;gap:14px}
 .gf-card{border:1px solid var(--gf-border);border-radius:var(--gf-r-lg);background:var(--gf-bg-2);padding:14px 16px}
-.gf-hero{border:1px solid var(--gf-border);border-radius:var(--gf-r-lg);background:var(--gf-bg-2);padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.gf-hero{border:1px solid var(--gf-border);border-radius:var(--gf-r-lg);background:var(--gf-bg-2);padding:14px 16px;display:flex;flex-direction:column;gap:12px}
 .gf-title{font-size:18px;font-weight:650;margin:0;letter-spacing:-.1px}
 .gf-hero-line{font-size:15px;font-weight:600;line-height:1.4}
 .gf-section-title{font-size:13px;font-weight:650;margin:0}
@@ -416,26 +421,32 @@
 .gf-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
 .gf-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:var(--gf-r-pill);border:1px solid currentColor;font-weight:600;font-size:12px;white-space:nowrap}
 .gf-tag{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:var(--gf-r-pill);font-size:11px;line-height:18px;background:var(--gf-bg-3);color:var(--gf-text-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.gf-tag.is-held{background:var(--gf-danger-soft);color:var(--gf-danger)}
-.gf-tag.is-ok{background:var(--gf-ok-soft);color:var(--gf-ok)}
-.gf-tag.is-warn{background:var(--gf-warn-soft);color:var(--gf-warn)}
-.gf-tone-ok{color:var(--gf-ok)}
-.gf-tone-warn{color:var(--gf-warn)}
-.gf-tone-danger{color:var(--gf-danger)}
+.gf-tag.is-held{background:var(--gf-danger-soft);color:var(--gf-danger-ink)}
+.gf-tag.is-ok{background:var(--gf-ok-soft);color:var(--gf-ok-ink)}
+.gf-tag.is-warn{background:var(--gf-warn-soft);color:var(--gf-warn-ink)}
+.gf-tone-ok{color:var(--gf-ok-ink)}
+.gf-tone-warn{color:var(--gf-warn-ink)}
+.gf-tone-danger{color:var(--gf-danger-ink)}
 .gf-tone-accent{color:var(--gf-accent)}
 .gf-tone-info{color:var(--gf-text-2)}
 .gf-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;border:1px solid var(--gf-border-strong);background:transparent;color:var(--gf-text);border-radius:var(--gf-r-sm);padding:5px 12px;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap;font-family:inherit;transition:background .15s ease,border-color .15s ease,color .15s ease}
-.gf-btn:hover{border-color:var(--gf-text-3);background:var(--gf-bg-3)}
-.gf-btn:active{background:var(--gf-bg-3)}
+.gf-btn:hover:not(:disabled){border-color:var(--gf-text-3);background:var(--gf-bg-3)}
+.gf-btn:active:not(:disabled){background:var(--gf-bg-3)}
 .gf-btn:disabled{opacity:.45;cursor:default}
 .gf-btn-primary{background:var(--gf-accent);border-color:var(--gf-accent);color:var(--gf-accent-fg)}
-.gf-btn-primary:hover{background:var(--gf-accent);border-color:var(--gf-accent);filter:brightness(1.08)}
+.gf-btn-primary:hover:not(:disabled){background:var(--gf-accent-hover);border-color:var(--gf-accent-hover)}
+.gf-btn-primary:active:not(:disabled){filter:brightness(.94)}
 .gf-btn-ghost{border-color:transparent;color:var(--gf-text-2)}
-.gf-btn-ghost:hover{color:var(--gf-text);border-color:transparent;background:var(--gf-bg-3)}
-.gf-btn-danger{color:var(--gf-danger);border-color:color-mix(in srgb,var(--gf-danger) 45%,transparent)}
-.gf-btn-danger:hover{border-color:var(--gf-danger);background:var(--gf-danger-soft)}
+.gf-btn-ghost:hover:not(:disabled){color:var(--gf-text);border-color:transparent;background:var(--gf-bg-3)}
+.gf-btn-danger{color:var(--gf-danger-ink);border-color:color-mix(in srgb,var(--gf-danger) 45%,transparent)}
+.gf-btn-danger:hover:not(:disabled){border-color:var(--gf-danger);background:var(--gf-danger-soft)}
 .gf-btn-sm{min-height:26px;padding:3px 9px;font-size:12px}
 .gf-header-status{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;color:var(--gf-text-2);white-space:nowrap}
+.gf-header-status.gf-tone-ok{color:var(--gf-ok-ink)}
+.gf-header-status.gf-tone-warn{color:var(--gf-warn-ink)}
+.gf-header-status.gf-tone-danger{color:var(--gf-danger-ink)}
+.gf-header-status.gf-tone-accent{color:var(--gf-accent)}
+.gf-header-status.gf-tone-info{color:var(--gf-text-2)}
 .gf-plan{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:var(--gf-bg)}
 .gf-plan-text{white-space:pre-wrap;word-break:break-word;font-size:12px;color:var(--gf-text);max-height:72px;overflow:hidden}
 .gf-session{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--gf-bg)}
@@ -443,8 +454,8 @@
 .gf-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
 .gf-name-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 220px}
 .gf-empty{color:var(--gf-text-3);font-size:12px;padding:6px 0}
-.gf-error{color:var(--gf-danger);font-size:12px}
-.gf-ok{color:var(--gf-ok);font-size:12px}
+.gf-error{color:var(--gf-danger-ink);font-size:12px}
+.gf-ok{color:var(--gf-ok-ink);font-size:12px}
 .gf-field{display:flex;flex-direction:column;gap:4px;min-width:180px}
 .gf-label{font-size:12px;font-weight:600;color:var(--gf-text-2)}
 .gf-input{width:100%;min-height:30px;border:1px solid var(--gf-border-strong);border-radius:var(--gf-r-sm);padding:5px 8px;font-size:13px;background:var(--gf-bg);color:var(--gf-text);font-family:inherit}
@@ -459,13 +470,12 @@ textarea.gf-input{min-height:68px;resize:vertical;line-height:1.45}
 .gf-day{display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer;min-width:22px;justify-content:center}
 .gf-mono{font-family:var(--gf-mono);font-size:11px;color:var(--gf-text-3)}
 .gf-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--gf-text-2);font-weight:600;min-height:24px;display:flex;align-items:center}
-details.gf-adv>summary:hover{color:var(--gf-text)}
-.gf-models{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+details.gf-adv>summary,.gf-details>summary{cursor:pointer;font-size:12px;color:var(--gf-text-2);font-weight:600;min-height:24px;display:flex;align-items:center}
+details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8px;margin-top:6px}
 .gf-mgroup{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:8px 10px;background:var(--gf-bg)}
 .gf-mgroup-name{font-size:12px;font-weight:650;margin-bottom:6px}
 .gf-models-row{display:flex;flex-wrap:wrap;gap:6px 14px}
-.gf-mcheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;user-select:none;min-height:24px}
+.gf-mcheck{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;user-select:none;min-height:24px}
 .gf-today{margin-top:10px;padding-top:8px;border-top:1px dashed var(--gf-border)}
 .gf-today-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .gf-chip{display:inline-flex;align-items:baseline;gap:4px;padding:2px 9px;border-radius:var(--gf-r-sm);border:1px solid var(--gf-border);font-size:11px;color:var(--gf-text-2);white-space:nowrap}
@@ -483,9 +493,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
 .gf-cardhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .gf-step{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--gf-bg-3);color:var(--gf-text-2);font-size:11px;font-weight:650;flex:none}
 .gf-details{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);background:var(--gf-bg);padding:8px 12px}
-.gf-details>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--gf-text-2);min-height:24px;display:flex;align-items:center}
 .gf-details>summary:hover{color:var(--gf-text)}
-.gf-nowrap{white-space:nowrap}
 .gf-topbar{position:absolute;right:0;bottom:4px;z-index:40;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);font-variant-numeric:tabular-nums}
 .gf-cap-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
 .gf-cap{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:var(--gf-r-pill);border:1px solid var(--gf-border-strong);background:var(--gf-bg);color:var(--gf-text-2);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:border-color .15s ease,color .15s ease}
@@ -493,15 +501,15 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
 .gf-cap-menu{position:absolute;bottom:calc(100% + 6px);right:0;z-index:90;min-width:208px;padding:4px;border-radius:var(--gf-r-md);border:1px solid var(--gf-border-strong);background:var(--gf-bg);box-shadow:var(--gf-shadow);display:flex;flex-direction:column;gap:2px}
 .gf-cap-sep{height:1px;background:var(--gf-border);margin:3px 4px}
 .gf-cap-group{padding:4px 8px 2px;font-size:11px;color:var(--gf-text-3)}
-.gf-cap-item{appearance:none;border:none;background:transparent;color:var(--gf-text);text-align:left;padding:6px 8px;min-height:28px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit;display:flex;align-items:center;gap:6px}
+.gf-cap-item{appearance:none;border:none;background:transparent;color:var(--gf-text);text-align:left;padding:6px 8px;min-height:28px;border-radius:var(--gf-r-sm);font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit;display:flex;align-items:center;gap:6px}
 .gf-cap-item:hover{background:var(--gf-bg-3)}
 .gf-cap-item:disabled{opacity:.45;cursor:default}
 .gf-cap-note{padding:4px 8px;font-size:11px;color:var(--gf-text-3);white-space:normal;max-width:240px}
 .gf-banner{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 9px;border-radius:var(--gf-r-pill);border:1px solid color-mix(in srgb,var(--gf-danger) 40%,transparent);background:var(--gf-danger-soft);font-size:11px;line-height:18px;color:var(--gf-text);flex:0 1 auto;min-width:0;white-space:nowrap}
 .gf-banner.is-held{border-color:color-mix(in srgb,var(--gf-warn) 45%,transparent);background:var(--gf-warn-soft)}
 .gf-banner-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.gf-banner-ico{display:inline-flex;align-items:center;color:var(--gf-danger);flex:none}
-.gf-banner.is-held .gf-banner-ico{color:var(--gf-warn)}
+.gf-banner-ico{display:inline-flex;align-items:center;color:var(--gf-danger-ink);flex:none}
+.gf-banner.is-held .gf-banner-ico{color:var(--gf-warn-ink)}
 .gf-banner .gf-btn{min-height:20px;padding:1px 8px;font-size:11px;border-radius:var(--gf-r-pill)}
 @media (max-width:520px){.gf-inner{padding:16px 12px 48px}.gf-name-wrap{flex-basis:100%}}
 @media (prefers-reduced-motion:reduce){.gf-root *,.gf-cap,.gf-btn{transition:none!important;animation:none!important}}
@@ -639,7 +647,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
         const busy = actions.busy !== '';
         const heldPlans = snap.plans.filter(function (p) { return p.status === 'held'; });
         const donePlans = snap.plans.filter(function (p) { return p.status !== 'held'; });
-        const plansShown = showAll ? snap.plans.slice(0, 120) : snap.plans.slice(0, 20);
+        const plansShown = showAll ? donePlans.slice(0, 120) : donePlans.slice(0, 20);
         const groups = logic.heldGroupsOf(snap);
         const reviewRows = snap.sessions.filter(function (r) { return r.exemptReviewDue; });
         const chips = logic.todayChipsOf(snap);
@@ -660,7 +668,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
               h('div', { className: 'gf-between' },
                 h('div', { className: 'gf-col', style: { gap: 4, minWidth: 0, flex: '1 1 260px' } },
                   h('div', { className: 'gf-label' }, '当前状态'),
-                  h('div', { className: 'gf-hero-line ' + logic.toneOf(phaseTone), role: 'status', 'aria-live': 'polite' }, nextText(snap)),
+                  h('div', { className: 'gf-hero-line ' + logic.toneOf(phaseTone) }, nextText(snap)),
                   h('div', { className: 'gf-sub' }, '暂存 ' + snap.counts.held + ' 条 · 会话 ' + snap.counts.sessions + ' 个 · 已放行 ' + snap.counts.exempt + ' 个')),
                 h('div', { className: 'gf-row' },
                   h('button', {
@@ -686,7 +694,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
               actions.error ? h('div', { className: 'gf-error' }, '操作失败：' + actions.error) : null),
 
             snap.holidayWarning ? h('div', { className: 'gf-remind' },
-              h('span', { className: 'gf-banner-ico', style: { color: 'var(--gf-warn)' } }, h(IcoWarn)),
+              h('span', { className: 'gf-banner-ico', style: { color: 'var(--gf-warn-ink)' } }, h(IcoWarn)),
               h('span', { className: 'gf-remind-text' }, snap.holidayWarning),
               h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('holidays-sync', '/holidays-sync', {}); } }, busy === 'holidays-sync' ? '获取中…' : '自动获取节假日表')) : null,
 
@@ -756,10 +764,10 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
                   })),
 
             donePlans.length > 0 ? h('details', { className: 'gf-details' },
-              h('summary', null, '历史记录（' + snap.plans.length + '）'),
-              snap.plans.length > 20 ? h('div', { className: 'gf-row', style: { marginTop: 6 } },
+              h('summary', null, '历史记录（' + donePlans.length + '）'),
+              donePlans.length > 20 ? h('div', { className: 'gf-row', style: { marginTop: 6 } },
                 h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { setShowAll(!showAll); } }, showAll ? '收起' : '显示全部')) : null,
-              plansShown.filter(function (p) { return p.status !== 'held'; }).map(function (p) {
+              plansShown.map(function (p) {
                 return h('div', { className: 'gf-plan', key: p.itemId, style: { marginTop: 8 } },
                   h('div', { className: 'gf-between' },
                     h('div', { className: 'gf-name-wrap' },
@@ -822,7 +830,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
           return h('div', { className: 'gf-root gf-page' },
             h('div', { className: 'gf-inner' }, s.error ? h('div', { className: 'gf-error' }, '读取状态失败：' + s.error) : h('div', { className: 'gf-empty' }, '读取配置中…')));
         }
-        if (draft === null) return h('div', { className: 'gf-root gf-page' }, h('div', { className: 'gf-inner' }, '读取配置中…'));
+        if (draft === null) return h('div', { className: 'gf-root gf-page' }, h('div', { className: 'gf-inner' }, h('div', { className: 'gf-empty' }, '读取配置中…')));
 
         function patch(p) { setDraft(Object.assign({}, draft, p)); setSaved(''); setSaveErr(''); setDirty(true); }
         function patchWindow(i, p) {
@@ -1091,10 +1099,29 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
         useEffect(function () {
           if (!open) return undefined;
           const onDoc = function (e) { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
-          const onKey = function (e) { if (e.key === 'Escape') { setOpen(false); if (btnRef.current && btnRef.current.focus) btnRef.current.focus(); } };
+          const onKey = function (e) {
+            if (e.key === 'Escape') { setOpen(false); if (btnRef.current && btnRef.current.focus) btnRef.current.focus(); return; }
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+            const box = wrapRef.current;
+            if (!box) return;
+            const items = Array.prototype.slice.call(box.querySelectorAll('.gf-cap-item:not(:disabled)'));
+            if (items.length === 0) return;
+            const idx = items.indexOf(document.activeElement);
+            let next = 0;
+            if (e.key === 'ArrowDown') next = idx < 0 ? 0 : (idx + 1) % items.length;
+            else if (e.key === 'ArrowUp') next = idx < 0 ? items.length - 1 : (idx - 1 + items.length) % items.length;
+            else if (e.key === 'End') next = items.length - 1;
+            e.preventDefault();
+            if (items[next] && items[next].focus) items[next].focus();
+          };
           document.addEventListener('mousedown', onDoc, true);
           document.addEventListener('keydown', onKey);
           return function () { document.removeEventListener('mousedown', onDoc, true); document.removeEventListener('keydown', onKey); };
+        }, [open]);
+        useEffect(function () {
+          if (!open || !wrapRef.current) return;
+          const first = wrapRef.current.querySelector('.gf-cap-item:not(:disabled)');
+          if (first && first.focus) first.focus();
         }, [open]);
         // 悬浮簇默认贴卡片上沿上方 4px；卡片上方还有 dock 行（统计/计费）时量出它的位置再让上去
         useEffect(function () {
@@ -1142,7 +1169,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
             }
           } catch (e) { /* 忽略 */ }
           return function () { clearTimeout(t1); clearTimeout(t2); window.removeEventListener('resize', place); if (ro) ro.disconnect(); };
-        });
+        }, [sid, snap !== null]);
         if (!snap || !sid) return null;
         const cs = logic.capsuleStateOf(snap, sid);
         const tone = cs.tone || 'info';
@@ -1151,7 +1178,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
         const exempt = cs.exempt;
         const busy = actions.busy !== '';
         const peakEnd = cs.peakEnd;
-        const run = function (label, path, body) { setOpen(false); actions.run(label, path, body); };
+        const run = function (label, path, body) { setOpen(false); if (btnRef.current && btnRef.current.focus) btnRef.current.focus(); actions.run(label, path, body); };
         const groups = [];
         if (snap.enabled) {
           if (!exempt) {
@@ -1181,7 +1208,7 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
           if (gi > 0) menu.push(h('div', { key: 'sep' + gi, className: 'gf-cap-sep', role: 'separator' }));
           if (g.title) menu.push(h('div', { key: 't' + gi, className: 'gf-cap-group' }, g.title));
           g.items.forEach(function (it) {
-            menu.push(h('button', { key: it.key, type: 'button', role: 'menuitem', className: 'gf-cap-item', disabled: busy || !!it.disabled, onClick: it.run }, it.label));
+            menu.push(h('button', { key: it.key, type: 'button', role: 'menuitem', tabIndex: -1, className: 'gf-cap-item', disabled: busy || !!it.disabled, onClick: it.run }, it.label));
           });
         });
         return h('div', { className: 'gf-topbar', ref: topRef },
@@ -1191,15 +1218,16 @@ details.gf-adv>summary:hover{color:var(--gf-text)}
               ref: btnRef,
               type: 'button',
               className: 'gf-cap ' + logic.toneOf(tone),
-              title: nextText(snap),
+              title: s.error ? '状态刷新失败：' + s.error : nextText(snap),
               'aria-haspopup': 'menu',
               'aria-expanded': open ? 'true' : 'false',
               onClick: function () { setOpen(!open); },
             },
               h('span', { className: 'gf-dot', style: { background: 'currentColor' } }),
               h('span', null, text)),
-            open ? h('div', { className: 'gf-cap-menu', role: 'menu' },
+            open ? h('div', { className: 'gf-cap-menu', role: 'menu', 'aria-label': '高峰守卫操作' },
               menu,
+              s.error ? h('div', { className: 'gf-cap-note gf-error' }, '状态刷新失败：' + s.error) : null,
               actions.error ? h('div', { className: 'gf-cap-note gf-error' }, actions.error) : null) : null));
       }
 

@@ -251,3 +251,41 @@ test('组内按最近使用排序：activityAt 降序，相同保持原顺序', 
   ] }), 'status')
   assert.deepEqual(st[0].rows.map((r) => r.sessionId), ['b', 'a'])
 })
+
+test('侧栏同源会话：排除子代理/侧聊/空白/归档，置顶在前，按工作区归属分组', () => {
+  const snap = snapBase({
+    sessions: [
+      rowBase({ sessionId: 'live1', title: '门禁标题', workspace: '/Users/aj/x', activityAt: 50, exempt: true, heldCount: 2 }),
+    ],
+    sidebar: {
+      sessions: [
+        { sessionId: 'cold-old', title: '旧会话', cwd: '/Users/aj/x', origin: '', blank: false, createdAt: 1, updatedAt: 100, live: false, workspaceId: 'w1' },
+        { sessionId: 'live1', title: '旧标题', cwd: '/Users/aj/x', origin: '', blank: false, createdAt: 1, updatedAt: 200, live: true, workspaceId: 'w1' },
+        { sessionId: 'pin', title: '置顶会话', cwd: '/Users/aj/x', origin: '', blank: false, createdAt: 1, updatedAt: 10, live: false, workspaceId: 'w1' },
+        { sessionId: 'sub', title: '子代理', cwd: '/Users/aj/x', origin: 'subagent', blank: false, createdAt: 1, updatedAt: 999, live: true, workspaceId: 'w1' },
+        { sessionId: 'side', title: '侧聊', cwd: '/Users/aj/x', origin: 'side', blank: false, createdAt: 1, updatedAt: 999, live: true, workspaceId: 'w1' },
+        { sessionId: 'blank', title: '', cwd: '/Users/aj/x', origin: '', blank: true, createdAt: 1, updatedAt: 999, live: true, workspaceId: 'w1' },
+        { sessionId: 'arch', title: '已归档', cwd: '/Users/aj/x', origin: '', blank: false, createdAt: 1, updatedAt: 999, live: false, workspaceId: 'w1' },
+        { sessionId: 'loose', title: '未归属', cwd: '/tmp/other', origin: '', blank: false, createdAt: 1, updatedAt: 150, live: false, workspaceId: '' },
+      ],
+      workspaces: [
+        { id: 'w1', title: '开发项目', path: '/Users/aj/x', sessionIds: ['cold-old', 'live1', 'pin', 'sub', 'side', 'blank', 'arch'] },
+      ],
+      archived: ['arch'],
+      pinned: ['pin'],
+    },
+  })
+  const rows = L.sidebarRowsOf(snap)
+  assert.deepEqual(rows.map((r) => r.sessionId), ['pin', 'live1', 'loose', 'cold-old'])
+  const live = rows.find((r) => r.sessionId === 'live1')
+  assert.equal(live.title, '门禁标题')
+  assert.equal(live.exempt, true)
+  assert.equal(live.heldCount, 2)
+  assert.equal(rows.find((r) => r.sessionId === 'cold-old').status, 'offline')
+  const groups = L.sessionGroupsOf(snap, 'workspace')
+  assert.deepEqual(groups.map((g) => g.label), ['开发项目', '未分组'])
+  assert.deepEqual(groups[0].rows.map((r) => r.sessionId), ['pin', 'live1', 'cold-old'])
+  const st = L.sessionGroupsOf(snap, 'status')
+  assert.deepEqual(st.map((g) => g.label), ['未放行', '已放行'])
+  assert.deepEqual(st[1].rows.map((r) => r.sessionId), ['live1'])
+})

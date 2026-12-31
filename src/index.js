@@ -560,9 +560,72 @@ export function apply(ctx, pluginConfig) {
     }))
   }
 
+  let sidebarCache = { at: 0, data: null }
+  /** 读取与工作区侧栏同源的会话清单：全部会话（含未打开的冷会话）+ 工作区归属 + 置顶/归档集合。 */
+  async function refreshSidebar() {
+    try {
+      const q = ctx.get('sessionQuery')
+      if (!q || typeof q.listSessions !== 'function') {
+        sidebarCache = { at: Date.now(), data: null }
+        return
+      }
+      const records = (await q.listSessions()) || []
+      const proj = ctx.get('sessionProjections')
+      const wr = ctx.get('workspaceRegistry')
+      let workspaces = []
+      const archived = []
+      const pinned = []
+      const wsOf = {}
+      if (wr) {
+        try {
+          workspaces = (wr.list?.() || []).map((w) => {
+            const id = String(w.id ?? w.workspaceId ?? '')
+            const ids = Array.isArray(w.sessionIds) ? w.sessionIds.map(String) : []
+            for (const sid of ids) wsOf[sid] = id
+            return { id, title: String(w.title || ''), path: String(w.path || ''), sessionIds: ids }
+          })
+        } catch { /* 忽略 */ }
+        try { for (const id of wr.archivedSessionIds || []) archived.push(String(id)) } catch { /* 忽略 */ }
+        try { for (const id of wr.pinnedSessionIds || []) pinned.push(String(id)) } catch { /* 忽略 */ }
+      }
+      const sessions = []
+      for (const rec of records) {
+        const h = rec?.header || {}
+        const sid = String(h.id ?? '')
+        if (!sid) continue
+        let title = ''
+        let meta = null
+        try {
+          if (proj && typeof proj.getProjectionsFromCache === 'function') {
+            const keys = typeof proj.summaryKeys === 'function' ? proj.summaryKeys() : ['title', 'sessionListMetadata']
+            const snap = proj.getProjectionsFromCache(h, keys) || proj.getProjectionsFromCache(h, ['title', 'sessionListMetadata'])
+            const vals = (snap && snap.values) || {}
+            if (typeof vals.title === 'string') title = vals.title
+            if (vals.sessionListMetadata) meta = vals.sessionListMetadata
+          }
+        } catch { /* 忽略 */ }
+        sessions.push({
+          sessionId: sid,
+          title,
+          cwd: String(h.cwd || ''),
+          origin: String(h.origin || ''),
+          createdAt: Number(h.createdAt) || 0,
+          updatedAt: Math.max(Number(h.createdAt) || 0, Number(meta && meta.lastPromptAt) || 0),
+          blank: meta ? meta.blank === true : false,
+          live: rec?.live === true,
+          workspaceId: wsOf[sid] || '',
+        })
+      }
+      sidebarCache = { at: Date.now(), data: { sessions, workspaces, archived, pinned } }
+    } catch (error) {
+      log({ type: 'error', where: 'sidebar', message: String(error?.message || error) })
+    }
+  }
+
   function decorate(snap) {
     return {
       ...snap,
+      sidebar: sidebarCache.data,
       recentLogs: recentLogs.slice(-20),
       holidayFileError: holidayFileError || null,
       holidaySync: holidaySync || null,
@@ -677,6 +740,7 @@ export function apply(ctx, pluginConfig) {
       log({ type: 'error', where: 'tick', message: String(error?.message || error) })
     }
     maybeAutoSyncHolidays()
+    refreshSidebar()
   }
 
   function scheduleNext() {
@@ -709,6 +773,7 @@ export function apply(ctx, pluginConfig) {
     }
     if (req.method === 'GET' && (sub === '/' || sub === '/state')) {
       checkHolidayFile()
+      await refreshSidebar()
       return sendJson(res, 200, { ok: true, data: decorate(gate.evaluate(host.now())) })
     }
     if (req.method !== 'POST') throw httpError(405, 'METHOD_NOT_ALLOWED', '只支持 GET /state 与 POST 操作')

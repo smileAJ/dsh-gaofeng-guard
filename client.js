@@ -213,9 +213,61 @@
         sortByRecent: function (rows) {
           return rows.slice().sort(function (a, b) { return (Number(b && b.activityAt) || 0) - (Number(a && a.activityAt) || 0); });
         },
-        // 按工作区（会话 header.cwd）分组；组按名称排序，组内按最近使用排序
+        // 与工作区侧栏一致的可见会话：排除子代理/侧聊/空白/已归档；置顶在前，其余按最近使用降序
+        sidebarRowsOf: function (snap) {
+          const sb = snap && snap.sidebar;
+          if (!sb || !Array.isArray(sb.sessions)) {
+            return (snap && Array.isArray(snap.sessions)) ? snap.sessions.slice() : [];
+          }
+          const archived = {};
+          (sb.archived || []).forEach(function (id) { archived[id] = true; });
+          const pinnedRank = {};
+          (sb.pinned || []).forEach(function (id, i) { pinnedRank[id] = i; });
+          const gate = {};
+          (Array.isArray(snap.sessions) ? snap.sessions : []).forEach(function (r) { if (r && r.sessionId) gate[r.sessionId] = r; });
+          const rows = [];
+          sb.sessions.forEach(function (s) {
+            if (!s || !s.sessionId) return;
+            if (s.origin === 'subagent' || s.origin === 'side') return;
+            if (s.blank) return;
+            if (archived[s.sessionId]) return;
+            const g = gate[s.sessionId] || {};
+            const pinned = Object.prototype.hasOwnProperty.call(pinnedRank, s.sessionId);
+            rows.push({
+              sessionId: s.sessionId,
+              title: g.title || s.title || '',
+              live: g.live != null ? g.live : !!s.live,
+              status: g.status || 'offline',
+              isSubagent: false,
+              workspace: s.cwd || g.workspace || '',
+              workspaceId: s.workspaceId || '',
+              activityAt: Math.max(Number(s.updatedAt) || 0, Number(g.activityAt) || 0, Number(s.createdAt) || 0),
+              modelText: g.modelText || '',
+              heldCount: g.heldCount || 0,
+              waitingRelease: g.waitingRelease === true,
+              exempt: g.exempt === true,
+              exemptAlways: g.exemptAlways === true,
+              exemptUntil: g.exemptUntil || null,
+              exemptSetAt: g.exemptSetAt || null,
+              exemptMode: g.exemptMode || null,
+              exemptReviewDue: g.exemptReviewDue === true,
+              leadMinutes: g.leadMinutes != null ? g.leadMinutes : null,
+              gated: g.gated === true,
+              pinned: pinned,
+              pinnedRank: pinned ? pinnedRank[s.sessionId] : 1e9,
+            });
+          });
+          rows.sort(function (a, b) {
+            if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+            if (a.pinned && b.pinned) return a.pinnedRank - b.pinnedRank;
+            return b.activityAt - a.activityAt;
+          });
+          return rows;
+        },
+        // 分组：按工作区（与侧栏同源的工作区归属与顺序；无归属的归「未分组」）；组内保持侧栏顺序
         sessionGroupsOf: function (snap, mode) {
-          const rows = logic.sortByRecent((snap && Array.isArray(snap.sessions)) ? snap.sessions : []);
+          const base = logic.sidebarRowsOf(snap);
+          const rows = (snap && snap.sidebar) ? base : logic.sortByRecent(base);
           if (mode === 'status') {
             const pending = rows.filter(function (r) { return !(r && r.exempt); });
             const exempt = rows.filter(function (r) { return !!(r && r.exempt); });
@@ -223,6 +275,28 @@
             if (pending.length > 0) out.push({ key: 'status:pending', path: '', label: '未放行', rows: pending });
             if (exempt.length > 0) out.push({ key: 'status:exempt', path: '', label: '已放行', rows: exempt });
             return out;
+          }
+          const sb = snap && snap.sidebar;
+          if (sb && Array.isArray(sb.workspaces) && sb.workspaces.length > 0) {
+            const byWs = {};
+            rows.forEach(function (r) {
+              const id = r.workspaceId || '';
+              if (!byWs[id]) byWs[id] = [];
+              byWs[id].push(r);
+            });
+            const groups = [];
+            sb.workspaces.forEach(function (w) {
+              const list = byWs[w.id];
+              if (!list || list.length === 0) return;
+              const path = String(w.path || '');
+              groups.push({ key: 'ws:' + w.id, path: path, label: String(w.title || '') || logic.workspaceLabelOf(path), rows: list });
+              delete byWs[w.id];
+            });
+            Object.keys(byWs).forEach(function (id) {
+              if (byWs[id].length === 0) return;
+              groups.push({ key: 'ws:__ungrouped__', path: '', label: '未分组', rows: byWs[id] });
+            });
+            return groups;
           }
           const index = {};
           const groups = [];
@@ -875,7 +949,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                   onClick: function () { setSessionsOpen(!sessionsOpen); },
                 },
                   h('span', { className: 'gf-chev' + (sessionsOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(IcoChev)),
-                  h('span', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）')),
+                  h('span', { className: 'gf-section-title' }, '会话（' + logic.sidebarRowsOf(snap).length + '）')),
                 h('div', { className: 'gf-row' },
                   h('div', { className: 'gf-seg', role: 'group', 'aria-label': '会话分组方式' },
                     h('button', { type: 'button', className: 'gf-seg-btn' + (groupMode === 'workspace' ? ' is-on' : ''), 'aria-pressed': groupMode === 'workspace' ? 'true' : 'false', onClick: function () { changeMode('workspace'); } }, '按工作区'),
@@ -894,7 +968,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       Promise.resolve(refresh()).then(function () { setRefreshing(false); }, function () { setRefreshing(false); });
                     },
                   }, h(IcoRefresh)))),
-              !sessionsOpen ? null : (snap.sessions.length === 0
+              !sessionsOpen ? null : (logic.sidebarRowsOf(snap).length === 0
                 ? h('div', { className: 'gf-empty' }, '没有可见会话')
                 : h('div', { className: 'gf-col', style: { marginTop: 8 } }, wsGroups.map(function (g) {
                     const closed = !!closedWs[g.key];

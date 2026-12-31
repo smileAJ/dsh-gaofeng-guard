@@ -525,3 +525,44 @@ test('最近使用时间：取 sessionQuery.lastPromptAt 与 createdAt 较大值
   assert.equal(byId['sess-blank'], 7000)
   dispose()
 })
+
+test('快照附带侧栏同源清单：全部会话 + 工作区归属 + 置顶/归档集合', async () => {
+  const a = makeAgent('sess-sb-live', 'idle')
+  const extra = {
+    sessionQuery: {
+      getListMetadata: () => ({ lastPromptAt: 0, blank: false }),
+      listSessions: async () => [
+        { header: { id: 'sess-sb-live', cwd: '/w/a', createdAt: 10 }, live: true },
+        { header: { id: 'sess-sb-cold', cwd: '/w/a', createdAt: 5 }, live: false },
+        { header: { id: 'sess-sb-sub', cwd: '/w/a', createdAt: 6, origin: 'subagent', parentSession: 'sess-sb-live' }, live: true },
+      ],
+    },
+    sessionProjections: {
+      summaryKeys: () => new Set(['title', 'sessionListMetadata']),
+      getProjectionsFromCache: (h) => ({ values: h.id === 'sess-sb-cold'
+        ? { title: '冷会话', sessionListMetadata: { blank: false, lastPromptAt: 77 } }
+        : { title: '热会话', sessionListMetadata: { blank: true, lastPromptAt: null } } }),
+    },
+    workspaceRegistry: {
+      list: () => [{ id: 'ws-1', title: '开发项目', path: '/w/a', sessionIds: ['sess-sb-live', 'sess-sb-cold'] }],
+      archivedSessionIds: ['sess-sb-gone'],
+      pinnedSessionIds: ['sess-sb-live'],
+    },
+  }
+  const { ctx, routes, dispose } = makeCtx([a], extra)
+  plugin.apply(ctx, {})
+  const r = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+  const sb = r.json.data.sidebar
+  assert.ok(sb)
+  assert.equal(sb.sessions.length, 3)
+  const cold = sb.sessions.find((x) => x.sessionId === 'sess-sb-cold')
+  assert.equal(cold.title, '冷会话')
+  assert.equal(cold.updatedAt, 77)
+  assert.equal(cold.blank, false)
+  assert.equal(cold.workspaceId, 'ws-1')
+  assert.equal(sb.sessions.find((x) => x.sessionId === 'sess-sb-sub').origin, 'subagent')
+  assert.deepEqual(sb.workspaces.map((w) => w.id), ['ws-1'])
+  assert.deepEqual(sb.archived, ['sess-sb-gone'])
+  assert.deepEqual(sb.pinned, ['sess-sb-live'])
+  dispose()
+})

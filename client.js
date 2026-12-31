@@ -642,6 +642,12 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
 .gf-savebar-embed{position:static;background:transparent;padding:0 0 10px;border-bottom:1px solid var(--gf-border)}
 .gf-embed{gap:12px}
 .gf-settings-card{padding-top:12px}
+.gf-fold>summary{list-style:none}
+.gf-fold>summary::-webkit-details-marker{display:none}
+.gf-fold-sum{cursor:pointer;margin-bottom:0;min-height:26px;align-items:center}
+.gf-fold[open]>summary{margin-bottom:10px}
+.gf-fold[open]>summary .gf-chev{transform:rotate(90deg)}
+.gf-fold-body{padding-top:2px}
 .gf-cardhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .gf-step{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--gf-bg-3);color:var(--gf-text-2);font-size:11px;font-weight:650;flex:none}
 .gf-details{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);background:var(--gf-bg);padding:8px 12px}
@@ -927,11 +933,12 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('revoke:' + row.sessionId, '/revoke', { sessionId: row.sessionId }); } }, '撤销放行'))));
               })) : null,
 
-            h('div', { className: 'gf-card gf-settings-card' },
-              h('div', { className: 'gf-cardhead' },
+            h('details', { className: 'gf-card gf-settings-card gf-fold' },
+              h('summary', { className: 'gf-cardhead gf-fold-sum' },
+                h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
                 h('p', { className: 'gf-section-title' }, '设置'),
                 h('span', { className: 'gf-sub' }, '开关、时间规则、节假日、文案；改完点「保存」生效')),
-              h(SettingsSection, { embedded: true })),
+              h('div', { className: 'gf-fold-body' }, h(SettingsSection, { embedded: true }))),
 
 
             h('div', { className: 'gf-card gf-sessions-card' },
@@ -1183,8 +1190,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                 h('button', { className: 'gf-btn gf-btn-primary', disabled: saving || busy, onClick: save }, saving ? '保存中…' : '保存'),
                 h('button', { className: 'gf-btn gf-btn-ghost', disabled: saving, onClick: function () { setDraft(defaultDraft(snap)); setSaved(''); setSaveErr(''); setDirty(false); } }, '恢复为已保存的值'))),
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-cardhead' },
+            h('details', { className: 'gf-card gf-fold', open: true },
+              h('summary', { className: 'gf-cardhead gf-fold-sum' },
+                h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
                 h('span', { className: 'gf-step' }, '1'),
                 h('p', { className: 'gf-section-title' }, '生效范围'),
                 h('span', { className: 'gf-sub' }, '开关与参与守卫的模型')),
@@ -1204,8 +1212,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                     ? '当前为旧规则：模型名包含「' + (draft.modelPattern || '*') + '」的参与；勾选任意一项后改为按勾选生效，保存后写入配置。'
                     : '已勾选 ' + draft.models.length + ' 个模型；只有勾选的模型会被高峰守卫拦截，其余模型不受影响。'))),
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-cardhead' },
+            h('details', { className: 'gf-card gf-fold', open: true },
+              h('summary', { className: 'gf-cardhead gf-fold-sum' },
+                h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
                 h('span', { className: 'gf-step' }, '2'),
                 h('p', { className: 'gf-section-title' }, '时间规则'),
                 h('span', { className: 'gf-sub' }, '北京时间；高峰时段外按闲时处理')),
@@ -1249,8 +1258,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                   h('option', { value: 'gaofeng' }, '强制高峰')),
                 h('span', { className: 'gf-sub' }, '只改阶段判定，不改消息内容'))),
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-cardhead' },
+            h('details', { className: 'gf-card gf-fold', open: true },
+              h('summary', { className: 'gf-cardhead gf-fold-sum' },
+                h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
                 h('span', { className: 'gf-step' }, '3'),
                 h('p', { className: 'gf-section-title' }, '节假日'),
                 h('span', { className: 'gf-sub' }, '法定节假日与调休按闲时 / 工作日处理')),
@@ -1285,8 +1295,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                 h('span', { className: 'gf-sub' }, '文本每行「YYYY-MM-DD 休/班」，或 JSON：{"2027":{"holidays":["2027-01-01"],"workdays":["2027-02-14"]}}'),
                 snap.holidayFileError ? h('span', { className: 'gf-error' }, '文件读取失败：' + snap.holidayFileError) : null)),
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-cardhead' },
+            h('details', { className: 'gf-card gf-fold', open: true },
+              h('summary', { className: 'gf-cardhead gf-fold-sum' },
+                h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
                 h('span', { className: 'gf-step' }, '4'),
                 h('p', { className: 'gf-section-title' }, '消息文案'),
                 h('span', { className: 'gf-sub' }, '插件发给会话的指令内容')),

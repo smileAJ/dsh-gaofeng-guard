@@ -86,6 +86,7 @@ export function sanitizeState(input) {
         leadMinutes: Number.isFinite(Number(v.leadMinutes)) && v.leadMinutes !== null && v.leadMinutes !== '' ? Math.max(0, Math.min(180, Math.round(Number(v.leadMinutes)))) : null,
         lastSeenAt: Number(v.lastSeenAt) || null,
         workspace: typeof v.workspace === 'string' ? v.workspace : '',
+        activityAt: Number(v.activityAt) || 0,
       }
     }
   }
@@ -182,6 +183,7 @@ export class Gate {
         leadMinutes: null,
         lastSeenAt: now || null,
         workspace: '',
+        activityAt: 0,
       }
       this._state.sessions[sessionId] = s
     }
@@ -438,6 +440,7 @@ export class Gate {
       if (info.title) s.title = info.title
       if (info.parentSessionId) s.parentSessionId = info.parentSessionId
       if (info.cwd) s.workspace = info.cwd
+      if (Number(info.activityAt) > 0) s.activityAt = Number(info.activityAt)
       s.lastSeenAt = now
     }
     if (prev !== next) {
@@ -890,6 +893,7 @@ export class Gate {
         isSubagent: Boolean(info?.isSubagent),
         parentSessionId: info?.parentSessionId || s.parentSessionId || null,
         workspace: info?.cwd || s.workspace || '',
+        activityAt: Number(info?.activityAt) || s.activityAt || 0,
         modelText: info?.modelText || '',
         heldCount: heldBySession.get(sid) || 0,
         waitingRelease: s.waitingRelease === true,

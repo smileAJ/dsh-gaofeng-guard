@@ -209,9 +209,13 @@
           const parts = clean.split(/[\\/]/);
           return parts[parts.length - 1] || clean;
         },
-        // 按工作区（会话 header.cwd）分组；组按名称排序，组内保持快照顺序
+        // 按最近使用排序（与工作区侧栏一致：activityAt 降序，相同保持原顺序）
+        sortByRecent: function (rows) {
+          return rows.slice().sort(function (a, b) { return (Number(b && b.activityAt) || 0) - (Number(a && a.activityAt) || 0); });
+        },
+        // 按工作区（会话 header.cwd）分组；组按名称排序，组内按最近使用排序
         sessionGroupsOf: function (snap, mode) {
-          const rows = (snap && Array.isArray(snap.sessions)) ? snap.sessions : [];
+          const rows = logic.sortByRecent((snap && Array.isArray(snap.sessions)) ? snap.sessions : []);
           if (mode === 'status') {
             const pending = rows.filter(function (r) { return !(r && r.exempt); });
             const exempt = rows.filter(function (r) { return !!(r && r.exempt); });
@@ -503,6 +507,11 @@
 .gf-sec-toggle{appearance:none;border:none;background:transparent;color:inherit;font-family:inherit;display:inline-flex;align-items:center;gap:6px;padding:2px 4px;margin-left:-4px;border-radius:var(--gf-r-sm);cursor:pointer;min-height:28px}
 .gf-sec-toggle:hover{background:var(--gf-bg-3)}
 .gf-chev.is-open{transform:rotate(90deg)}
+.gf-icon-btn{appearance:none;border:1px solid transparent;background:transparent;color:var(--gf-text-2);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--gf-r-sm);cursor:pointer;padding:0}
+.gf-icon-btn:hover{color:var(--gf-text);background:var(--gf-bg-3)}
+.gf-icon-btn:disabled{opacity:.6;cursor:default}
+.gf-icon-btn.is-spinning svg{animation:gf-spin .8s linear infinite}
+@keyframes gf-spin{to{transform:rotate(360deg)}}
 .gf-seg{display:inline-flex;border:1px solid var(--gf-border-strong);border-radius:var(--gf-r-sm);overflow:hidden}
 .gf-seg-btn{appearance:none;border:none;background:transparent;color:var(--gf-text-2);font-family:inherit;font-size:12px;padding:3px 10px;min-height:26px;cursor:pointer;white-space:nowrap}
 .gf-seg-btn+.gf-seg-btn{border-left:1px solid var(--gf-border-strong)}
@@ -581,6 +590,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
           props.children);
       }
       function IcoChev() { return h(Ico, { size: 12 }, h('path', { d: 'M9 6l6 6-6 6' })); }
+      function IcoRefresh() { return h(Ico, { size: 14 }, h('path', { d: 'M20 11a8 8 0 0 0-14.3-4.9L4 8' }), h('path', { d: 'M4 4v4h4' }), h('path', { d: 'M4 13a8 8 0 0 0 14.3 4.9L20 16' }), h('path', { d: 'M20 20v-4h-4' })); }
       function IcoPause() { return h(Ico, null, h('rect', { x: 7, y: 6, width: 3.5, height: 12, rx: 1 }), h('rect', { x: 13.5, y: 6, width: 3.5, height: 12, rx: 1 })); }
       function IcoClock() { return h(Ico, null, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 7v5l3 2' })); }
       function IcoWarn() { return h(Ico, null, h('path', { d: 'M12 4l9 16H3z' }), h('path', { d: 'M12 10v4M12 17v.5' })); }
@@ -729,6 +739,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         const [closedWs, setClosedWs] = useState(readClosedWs);
         const [groupMode, setGroupMode] = useState(readGroupMode);
         const [sessionsOpen, setSessionsOpen] = useState(true);
+        const [refreshing, setRefreshing] = useState(false);
         const snap = s.snap;
         const wsGroups = snap ? logic.sessionGroupsOf(snap, groupMode) : [];
         const changeMode = function (mode) { setGroupMode(mode); writeGroupMode(mode); };
@@ -870,7 +881,19 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                     h('button', { type: 'button', className: 'gf-seg-btn' + (groupMode === 'workspace' ? ' is-on' : ''), 'aria-pressed': groupMode === 'workspace' ? 'true' : 'false', onClick: function () { changeMode('workspace'); } }, '按工作区'),
                     h('button', { type: 'button', className: 'gf-seg-btn' + (groupMode === 'status' ? ' is-on' : ''), 'aria-pressed': groupMode === 'status' ? 'true' : 'false', onClick: function () { changeMode('status'); } }, '按放行状态')),
                   wsGroups.length > 0 ? h('button', { type: 'button', className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(false); } }, '全部展开') : null,
-                  wsGroups.length > 0 ? h('button', { type: 'button', className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(true); } }, '全部折叠') : null)),
+                  wsGroups.length > 0 ? h('button', { type: 'button', className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(true); } }, '全部折叠') : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'gf-icon-btn' + (refreshing ? ' is-spinning' : ''),
+                    title: '刷新会话列表',
+                    'aria-label': '刷新会话列表',
+                    'aria-busy': refreshing ? 'true' : 'false',
+                    disabled: refreshing,
+                    onClick: function () {
+                      setRefreshing(true);
+                      Promise.resolve(refresh()).then(function () { setRefreshing(false); }, function () { setRefreshing(false); });
+                    },
+                  }, h(IcoRefresh)))),
               !sessionsOpen ? null : (snap.sessions.length === 0
                 ? h('div', { className: 'gf-empty' }, '没有可见会话')
                 : h('div', { className: 'gf-col', style: { marginTop: 8 } }, wsGroups.map(function (g) {

@@ -61,6 +61,7 @@ function makeCtx(agents, extra = {}) {
       if (name in extra) return extra[name]
       if (name === 'agents') return { list: () => agents, get: (id) => agents.find((a) => a.id === id) }
       if (name === 'sessionTitle') return { get: (session) => ({ title: `标题-${session.header.id}` }) }
+      if (name === 'sessionQuery') return { getListMetadata: (session) => ({ lastPromptAt: session.__lastPromptAt || 0, blank: false }) }
       return undefined
     },
     webServer: { register(route) { routes.push(route); return () => {} } },
@@ -504,4 +505,23 @@ test('重载不叠加包装：旧实例包装被替换/还原，warn 只发 1 �
   } finally {
     process.env.GAOFENG_GUARD_DATA_DIR = prevDir
   }
+})
+
+test('最近使用时间：取 sessionQuery.lastPromptAt 与 createdAt 较大值，写进快照', async () => {
+  const a = makeAgent('sess-old', 'idle')
+  a.session.header.createdAt = 1000
+  a.session.__lastPromptAt = 1000
+  const b = makeAgent('sess-new', 'idle')
+  b.session.header.createdAt = 500
+  b.session.__lastPromptAt = 9000
+  const c = makeAgent('sess-blank', 'idle')
+  c.session.header.createdAt = 7000
+  const { ctx, routes, dispose } = makeCtx([a, b, c])
+  plugin.apply(ctx, {})
+  const r = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+  const byId = Object.fromEntries(r.json.data.sessions.map((x) => [x.sessionId, x.activityAt]))
+  assert.equal(byId['sess-new'], 9000)
+  assert.equal(byId['sess-old'], 1000)
+  assert.equal(byId['sess-blank'], 7000)
+  dispose()
 })

@@ -235,3 +235,19 @@ test('按放行状态分组：未放行一组、已放行一组，空组不显�
   assert.deepEqual(allExempt.map((x) => x.label), ['已放行'])
   assert.deepEqual(L.sessionGroupsOf(snapBase({ sessions: [] }), 'status'), [])
 })
+
+test('组内按最近使用排序：activityAt 降序，相同保持原顺序', () => {
+  const snap = snapBase({ sessions: [
+    rowBase({ sessionId: 'old', workspace: '/x', activityAt: 100 }),
+    rowBase({ sessionId: 'new', workspace: '/x', activityAt: 300 }),
+    rowBase({ sessionId: 'mid', workspace: '/x', activityAt: 200 }),
+    rowBase({ sessionId: 'same', workspace: '/x', activityAt: 200 }),
+  ] })
+  const g = L.sessionGroupsOf(snap, 'workspace')
+  assert.deepEqual(g[0].rows.map((r) => r.sessionId), ['new', 'mid', 'same', 'old'])
+  const st = L.sessionGroupsOf(snapBase({ sessions: [
+    rowBase({ sessionId: 'a', exempt: true, activityAt: 1 }),
+    rowBase({ sessionId: 'b', exempt: true, activityAt: 5 }),
+  ] }), 'status')
+  assert.deepEqual(st[0].rows.map((r) => r.sessionId), ['b', 'a'])
+})

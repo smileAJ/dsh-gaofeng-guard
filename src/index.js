@@ -141,6 +141,20 @@ function createHost(ctx, log) {
     return ''
   }
 
+  /** 最近使用时间：与 DSH 工作区侧栏一致，取 max(header.createdAt, sessionQuery.getListMetadata().lastPromptAt)。 */
+  function activityOf(agent, header) {
+    let last = 0
+    try {
+      const q = ctx.get('sessionQuery')
+      const meta = q?.getListMetadata?.(agent.session)
+      if (meta && Number.isFinite(Number(meta.lastPromptAt))) last = Number(meta.lastPromptAt)
+    } catch {
+      /* 查询服务不可用时只用创建时间 */
+    }
+    const created = Number(header?.createdAt) || 0
+    return Math.max(created, last)
+  }
+
   function infoOf(agent) {
     const header = agent.session?.header || {}
     const sessionId = String(agent.id ?? header.id ?? '')
@@ -176,6 +190,7 @@ function createHost(ctx, log) {
       isSubagent,
       parentSessionId,
       cwd,
+      activityAt: activityOf(agent, header),
       provider,
       model,
       modelText,

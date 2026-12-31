@@ -210,15 +210,23 @@
           return parts[parts.length - 1] || clean;
         },
         // 按工作区（会话 header.cwd）分组；组按名称排序，组内保持快照顺序
-        sessionGroupsOf: function (snap) {
+        sessionGroupsOf: function (snap, mode) {
           const rows = (snap && Array.isArray(snap.sessions)) ? snap.sessions : [];
+          if (mode === 'status') {
+            const pending = rows.filter(function (r) { return !(r && r.exempt); });
+            const exempt = rows.filter(function (r) { return !!(r && r.exempt); });
+            const out = [];
+            if (pending.length > 0) out.push({ key: 'status:pending', path: '', label: '未放行', rows: pending });
+            if (exempt.length > 0) out.push({ key: 'status:exempt', path: '', label: '已放行', rows: exempt });
+            return out;
+          }
           const index = {};
           const groups = [];
           rows.forEach(function (r) {
             const path = String((r && r.workspace) || '');
             if (!(path in index)) {
               index[path] = groups.length;
-              groups.push({ key: path || '__unknown__', path: path, label: logic.workspaceLabelOf(path), rows: [] });
+              groups.push({ key: 'ws:' + (path || '__unknown__'), path: path, label: logic.workspaceLabelOf(path), rows: [] });
             }
             groups[index[path]].rows.push(r);
           });
@@ -491,6 +499,16 @@
 .gf-ws-path{font-family:var(--gf-mono);font-weight:400;color:var(--gf-text-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 120px}
 .gf-ws-body{padding:0 10px 10px}
 .gf-ws-body .gf-session{background:var(--gf-bg)}
+.gf-sessions-card{padding-top:10px}
+.gf-sec-toggle{appearance:none;border:none;background:transparent;color:inherit;font-family:inherit;display:inline-flex;align-items:center;gap:6px;padding:2px 4px;margin-left:-4px;border-radius:var(--gf-r-sm);cursor:pointer;min-height:28px}
+.gf-sec-toggle:hover{background:var(--gf-bg-3)}
+.gf-chev.is-open{transform:rotate(90deg)}
+.gf-seg{display:inline-flex;border:1px solid var(--gf-border-strong);border-radius:var(--gf-r-sm);overflow:hidden}
+.gf-seg-btn{appearance:none;border:none;background:transparent;color:var(--gf-text-2);font-family:inherit;font-size:12px;padding:3px 10px;min-height:26px;cursor:pointer;white-space:nowrap}
+.gf-seg-btn+.gf-seg-btn{border-left:1px solid var(--gf-border-strong)}
+.gf-seg-btn:hover{color:var(--gf-text);background:var(--gf-bg-3)}
+.gf-seg-btn.is-on{background:var(--gf-accent);color:var(--gf-accent-fg)}
+.gf-seg-btn.is-on:hover{background:var(--gf-accent-hover);color:var(--gf-accent-fg)}
 .gf-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
 .gf-name-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 220px}
 .gf-empty{color:var(--gf-text-3);font-size:12px;padding:6px 0}
@@ -537,16 +555,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
 .gf-details>summary:hover{color:var(--gf-text)}
 .gf-topbar{position:absolute;right:0;bottom:4px;z-index:40;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);font-variant-numeric:tabular-nums}
 .gf-cap-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
-.gf-cap{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:var(--gf-r-pill);border:1px solid var(--gf-border-strong);background:var(--gf-bg);color:var(--gf-text-2);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:border-color .15s ease,color .15s ease}
+.gf-cap{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:var(--gf-r-pill);border:1px solid var(--gf-border-strong);background:color-mix(in srgb,var(--gf-bg) 42%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);color:var(--gf-text-2);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:border-color .15s ease,color .15s ease,background .15s ease}
 .gf-cap:hover{border-color:var(--gf-text-3);color:var(--gf-text)}
-.gf-cap.gf-tone-ok{color:var(--gf-ok-ink);border-color:color-mix(in srgb,var(--gf-ok) 45%,transparent);background:var(--gf-ok-soft)}
-.gf-cap.gf-tone-ok:hover{border-color:var(--gf-ok)}
-.gf-cap.gf-tone-warn{color:var(--gf-warn-ink);border-color:color-mix(in srgb,var(--gf-warn) 50%,transparent);background:var(--gf-warn-soft)}
-.gf-cap.gf-tone-warn:hover{border-color:var(--gf-warn)}
-.gf-cap.gf-tone-danger{color:var(--gf-danger-ink);border-color:color-mix(in srgb,var(--gf-danger) 45%,transparent);background:var(--gf-danger-soft)}
-.gf-cap.gf-tone-danger:hover{border-color:var(--gf-danger)}
-.gf-cap.gf-tone-accent{color:var(--gf-accent);border-color:color-mix(in srgb,var(--gf-accent) 45%,transparent)}
-.gf-cap.gf-tone-info{color:var(--gf-text-2)}
+.gf-cap .gf-dot{background:currentColor}
 .gf-cap-menu{position:absolute;bottom:calc(100% + 6px);right:0;z-index:90;min-width:208px;padding:4px;border-radius:var(--gf-r-md);border:1px solid var(--gf-border-strong);background:var(--gf-bg);box-shadow:var(--gf-shadow);display:flex;flex-direction:column;gap:2px}
 .gf-cap-sep{height:1px;background:var(--gf-border);margin:3px 4px}
 .gf-cap-group{padding:4px 8px 2px;font-size:11px;color:var(--gf-text-3)}
@@ -702,6 +713,13 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
           window.localStorage.setItem(WS_KEY, JSON.stringify(Object.keys(m).filter(function (k) { return m[k]; })));
         } catch (e) { /* 忽略 */ }
       }
+      const GROUP_MODE_KEY = 'gaofeng-guard-group-mode';
+      function readGroupMode() {
+        try { return window.localStorage.getItem(GROUP_MODE_KEY) === 'status' ? 'status' : 'workspace'; } catch (e) { return 'workspace'; }
+      }
+      function writeGroupMode(mode) {
+        try { window.localStorage.setItem(GROUP_MODE_KEY, mode === 'status' ? 'status' : 'workspace'); } catch (e) { /* 忽略 */ }
+      }
 
       // ---- 面板（main） ------------------------------------------------------
       function Panel() {
@@ -709,8 +727,11 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         const actions = useActions();
         const [showAll, setShowAll] = useState(false);
         const [closedWs, setClosedWs] = useState(readClosedWs);
+        const [groupMode, setGroupMode] = useState(readGroupMode);
+        const [sessionsOpen, setSessionsOpen] = useState(true);
         const snap = s.snap;
-        const wsGroups = snap ? logic.sessionGroupsOf(snap) : [];
+        const wsGroups = snap ? logic.sessionGroupsOf(snap, groupMode) : [];
+        const changeMode = function (mode) { setGroupMode(mode); writeGroupMode(mode); };
         const toggleWs = function (key, closed) {
           setClosedWs(function (prev) {
             const next = Object.assign({}, prev);
@@ -834,13 +855,23 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       }));
                   })),
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-between' },
-                h('p', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）'),
-                wsGroups.length > 1 ? h('div', { className: 'gf-row' },
-                  h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(false); } }, '全部展开'),
-                  h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(true); } }, '全部折叠')) : null),
-              snap.sessions.length === 0
+            h('div', { className: 'gf-card gf-sessions-card' },
+              h('div', { className: 'gf-between gf-sessions-head' },
+                h('button', {
+                  type: 'button',
+                  className: 'gf-sec-toggle',
+                  'aria-expanded': sessionsOpen ? 'true' : 'false',
+                  onClick: function () { setSessionsOpen(!sessionsOpen); },
+                },
+                  h('span', { className: 'gf-chev' + (sessionsOpen ? ' is-open' : ''), 'aria-hidden': 'true' }, h(IcoChev)),
+                  h('span', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）')),
+                h('div', { className: 'gf-row' },
+                  h('div', { className: 'gf-seg', role: 'group', 'aria-label': '会话分组方式' },
+                    h('button', { type: 'button', className: 'gf-seg-btn' + (groupMode === 'workspace' ? ' is-on' : ''), 'aria-pressed': groupMode === 'workspace' ? 'true' : 'false', onClick: function () { changeMode('workspace'); } }, '按工作区'),
+                    h('button', { type: 'button', className: 'gf-seg-btn' + (groupMode === 'status' ? ' is-on' : ''), 'aria-pressed': groupMode === 'status' ? 'true' : 'false', onClick: function () { changeMode('status'); } }, '按放行状态')),
+                  wsGroups.length > 0 ? h('button', { type: 'button', className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(false); } }, '全部展开') : null,
+                  wsGroups.length > 0 ? h('button', { type: 'button', className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(true); } }, '全部折叠') : null)),
+              !sessionsOpen ? null : (snap.sessions.length === 0
                 ? h('div', { className: 'gf-empty' }, '没有可见会话')
                 : h('div', { className: 'gf-col', style: { marginTop: 8 } }, wsGroups.map(function (g) {
                     const closed = !!closedWs[g.key];
@@ -858,7 +889,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       h('div', { className: 'gf-ws-body gf-col' }, g.rows.map(function (row) {
                         return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
                       })));
-                  }))),
+                  })))),
 
             h('details', { className: 'gf-details' },
               h('summary', null, '最近操作（' + logs.length + '）'),
@@ -1324,13 +1355,13 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
             h('button', {
               ref: btnRef,
               type: 'button',
-              className: 'gf-cap ' + logic.toneOf(tone),
+              className: 'gf-cap',
               title: s.error ? '状态刷新失败：' + s.error : nextText(snap),
               'aria-haspopup': 'menu',
               'aria-expanded': open ? 'true' : 'false',
               onClick: function () { setOpen(!open); },
             },
-              h('span', { className: 'gf-dot', style: { background: 'currentColor' } }),
+              h('span', { className: 'gf-dot ' + logic.toneOf(tone), 'aria-hidden': 'true' }),
               h('span', null, text)),
             open ? h('div', { className: 'gf-cap-menu', role: 'menu', 'aria-label': '高峰守卫操作' },
               menu,

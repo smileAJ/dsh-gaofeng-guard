@@ -210,9 +210,28 @@ test('工作区分组：按 workspace 路径分组、标签取末段、未知归
   const byLabel = Object.fromEntries(groups.map((g) => [g.label, g]))
   assert.deepEqual(byLabel['jy-toolbox'].rows.map((r) => r.sessionId), ['s-2'])
   assert.deepEqual(byLabel['开发项目'].rows.map((r) => r.sessionId), ['s-1', 's-3'])
-  assert.equal(byLabel['未知工作区'].key, '__unknown__')
-  assert.equal(groups[groups.length - 1].key, '__unknown__')
+  assert.equal(byLabel['未知工作区'].key, 'ws:__unknown__')
+  assert.equal(groups[groups.length - 1].key, 'ws:__unknown__')
   assert.deepEqual(L.sessionGroupsOf(null), [])
   assert.equal(L.workspaceLabelOf('/a/b/c/'), 'c')
   assert.equal(L.workspaceLabelOf(''), '未知工作区')
+})
+
+test('按放行状态分组：未放行一组、已放行一组，空组不显示', () => {
+  const snap = snapBase({
+    sessions: [
+      rowBase({ sessionId: 'a', exempt: true, workspace: '/x' }),
+      rowBase({ sessionId: 'b', exempt: false, workspace: '/y' }),
+      rowBase({ sessionId: 'c', exempt: true, workspace: '/y' }),
+    ],
+  })
+  const g = L.sessionGroupsOf(snap, 'status')
+  assert.deepEqual(g.map((x) => x.label), ['未放行', '已放行'])
+  assert.deepEqual(g[0].rows.map((r) => r.sessionId), ['b'])
+  assert.deepEqual(g[1].rows.map((r) => r.sessionId), ['a', 'c'])
+  assert.equal(g[0].key, 'status:pending')
+  assert.equal(g[1].key, 'status:exempt')
+  const allExempt = L.sessionGroupsOf(snapBase({ sessions: [rowBase({ sessionId: 'a', exempt: true })] }), 'status')
+  assert.deepEqual(allExempt.map((x) => x.label), ['已放行'])
+  assert.deepEqual(L.sessionGroupsOf(snapBase({ sessions: [] }), 'status'), [])
 })

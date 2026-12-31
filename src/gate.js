@@ -85,6 +85,7 @@ export function sanitizeState(input) {
         exemptMode: ['window', 'today', 'always'].includes(v.exemptMode) ? v.exemptMode : null,
         leadMinutes: Number.isFinite(Number(v.leadMinutes)) && v.leadMinutes !== null && v.leadMinutes !== '' ? Math.max(0, Math.min(180, Math.round(Number(v.leadMinutes)))) : null,
         lastSeenAt: Number(v.lastSeenAt) || null,
+        workspace: typeof v.workspace === 'string' ? v.workspace : '',
       }
     }
   }
@@ -180,6 +181,7 @@ export class Gate {
         exemptMode: null,
         leadMinutes: null,
         lastSeenAt: now || null,
+        workspace: '',
       }
       this._state.sessions[sessionId] = s
     }
@@ -435,6 +437,7 @@ export class Gate {
       const s = this.sessionState(info.sessionId, now)
       if (info.title) s.title = info.title
       if (info.parentSessionId) s.parentSessionId = info.parentSessionId
+      if (info.cwd) s.workspace = info.cwd
       s.lastSeenAt = now
     }
     if (prev !== next) {
@@ -886,6 +889,7 @@ export class Gate {
         status: info?.status || 'offline',
         isSubagent: Boolean(info?.isSubagent),
         parentSessionId: info?.parentSessionId || s.parentSessionId || null,
+        workspace: info?.cwd || s.workspace || '',
         modelText: info?.modelText || '',
         heldCount: heldBySession.get(sid) || 0,
         waitingRelease: s.waitingRelease === true,

@@ -202,6 +202,33 @@
       // ---- 纯逻辑（不碰 DOM，可单测：模块导出 __logic） ------------------------
       const logic = {
         sessionRowOf: sessionRowOf,
+        // 工作区显示名：取路径最后一段；空路径归「未知工作区」
+        workspaceLabelOf: function (path) {
+          const clean = String(path || '').replace(/[\\/]+$/, '');
+          if (clean === '') return '未知工作区';
+          const parts = clean.split(/[\\/]/);
+          return parts[parts.length - 1] || clean;
+        },
+        // 按工作区（会话 header.cwd）分组；组按名称排序，组内保持快照顺序
+        sessionGroupsOf: function (snap) {
+          const rows = (snap && Array.isArray(snap.sessions)) ? snap.sessions : [];
+          const index = {};
+          const groups = [];
+          rows.forEach(function (r) {
+            const path = String((r && r.workspace) || '');
+            if (!(path in index)) {
+              index[path] = groups.length;
+              groups.push({ key: path || '__unknown__', path: path, label: logic.workspaceLabelOf(path), rows: [] });
+            }
+            groups[index[path]].rows.push(r);
+          });
+          groups.sort(function (a, b) {
+            if (a.path === '' && b.path !== '') return 1;
+            if (b.path === '' && a.path !== '') return -1;
+            return a.label.localeCompare(b.label, 'zh');
+          });
+          return groups;
+        },
         // 状态色调统一映射：颜色只做辅助，文字/图标才是主信号
         toneOf: function (kind) {
           const map = { open: 'ok', warn: 'warn', gaofeng: 'danger', ok: 'ok', exempt: 'accent', info: 'info' };
@@ -451,6 +478,19 @@
 .gf-plan-text{white-space:pre-wrap;word-break:break-word;font-size:12px;color:var(--gf-text);max-height:72px;overflow:hidden}
 .gf-session{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--gf-bg)}
 .gf-session.is-exempt{opacity:.82}
+.gf-session>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-height:28px}
+.gf-session>summary::-webkit-details-marker{display:none}
+.gf-session>summary::marker{content:''}
+.gf-chev{display:inline-flex;align-items:center;color:var(--gf-text-3);flex:none;transition:transform .15s ease}
+.gf-session[open]>summary .gf-chev,.gf-ws[open]>summary .gf-chev{transform:rotate(90deg)}
+.gf-session-body{border-top:1px dashed var(--gf-border);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.gf-ws{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);background:var(--gf-bg-2)}
+.gf-ws>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:36px;font-size:12px;font-weight:650;color:var(--gf-text)}
+.gf-ws>summary::-webkit-details-marker{display:none}
+.gf-ws>summary::marker{content:''}
+.gf-ws-path{font-family:var(--gf-mono);font-weight:400;color:var(--gf-text-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 120px}
+.gf-ws-body{padding:0 10px 10px}
+.gf-ws-body .gf-session{background:var(--gf-bg)}
 .gf-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
 .gf-name-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 220px}
 .gf-empty{color:var(--gf-text-3);font-size:12px;padding:6px 0}
@@ -471,7 +511,8 @@ textarea.gf-input{min-height:68px;resize:vertical;line-height:1.45}
 .gf-mono{font-family:var(--gf-mono);font-size:11px;color:var(--gf-text-3)}
 .gf-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
 details.gf-adv>summary,.gf-details>summary{cursor:pointer;font-size:12px;color:var(--gf-text-2);font-weight:600;min-height:24px;display:flex;align-items:center}
-details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
+.gf-models{display:flex;flex-direction:column;gap:8px;margin-top:6px}
 .gf-mgroup{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:8px 10px;background:var(--gf-bg)}
 .gf-mgroup-name{font-size:12px;font-weight:650;margin-bottom:6px}
 .gf-models-row{display:flex;flex-wrap:wrap;gap:6px 14px}
@@ -498,6 +539,14 @@ details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8
 .gf-cap-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
 .gf-cap{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:var(--gf-r-pill);border:1px solid var(--gf-border-strong);background:var(--gf-bg);color:var(--gf-text-2);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:border-color .15s ease,color .15s ease}
 .gf-cap:hover{border-color:var(--gf-text-3);color:var(--gf-text)}
+.gf-cap.gf-tone-ok{color:var(--gf-ok-ink);border-color:color-mix(in srgb,var(--gf-ok) 45%,transparent);background:var(--gf-ok-soft)}
+.gf-cap.gf-tone-ok:hover{border-color:var(--gf-ok)}
+.gf-cap.gf-tone-warn{color:var(--gf-warn-ink);border-color:color-mix(in srgb,var(--gf-warn) 50%,transparent);background:var(--gf-warn-soft)}
+.gf-cap.gf-tone-warn:hover{border-color:var(--gf-warn)}
+.gf-cap.gf-tone-danger{color:var(--gf-danger-ink);border-color:color-mix(in srgb,var(--gf-danger) 45%,transparent);background:var(--gf-danger-soft)}
+.gf-cap.gf-tone-danger:hover{border-color:var(--gf-danger)}
+.gf-cap.gf-tone-accent{color:var(--gf-accent);border-color:color-mix(in srgb,var(--gf-accent) 45%,transparent)}
+.gf-cap.gf-tone-info{color:var(--gf-text-2)}
 .gf-cap-menu{position:absolute;bottom:calc(100% + 6px);right:0;z-index:90;min-width:208px;padding:4px;border-radius:var(--gf-r-md);border:1px solid var(--gf-border-strong);background:var(--gf-bg);box-shadow:var(--gf-shadow);display:flex;flex-direction:column;gap:2px}
 .gf-cap-sep{height:1px;background:var(--gf-border);margin:3px 4px}
 .gf-cap-group{padding:4px 8px 2px;font-size:11px;color:var(--gf-text-3)}
@@ -520,6 +569,7 @@ details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8
         return h('svg', { width: props.size || 14, height: props.size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: props.style },
           props.children);
       }
+      function IcoChev() { return h(Ico, { size: 12 }, h('path', { d: 'M9 6l6 6-6 6' })); }
       function IcoPause() { return h(Ico, null, h('rect', { x: 7, y: 6, width: 3.5, height: 12, rx: 1 }), h('rect', { x: 13.5, y: 6, width: 3.5, height: 12, rx: 1 })); }
       function IcoClock() { return h(Ico, null, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 7v5l3 2' })); }
       function IcoWarn() { return h(Ico, null, h('path', { d: 'M12 4l9 16H3z' }), h('path', { d: 'M12 10v4M12 17v.5' })); }
@@ -608,15 +658,19 @@ details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8
             onClick: function () { actions.run('always:' + row.sessionId, '/release', { sessionId: row.sessionId, mode: 'always' }); },
           }, '永久放行'));
         }
-        return h('div', { className: 'gf-session' + (row.exempt ? ' is-exempt' : '') },
-          h('div', { className: 'gf-between' },
+        const stop = function (fn) { return function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } fn(); }; };
+        return h('details', { className: 'gf-session' + (row.exempt ? ' is-exempt' : '') },
+          h('summary', null,
             h('div', { className: 'gf-name-wrap' },
+              h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
               h('span', { className: 'gf-name', title: name }, name),
               tags),
-            h('div', { className: 'gf-row' }, buttons)),
-          h('details', { className: 'gf-adv' },
-            h('summary', null, '提前收尾：' + (row.leadMinutes == null ? '跟随全局' : row.leadMinutes + ' 分钟')),
-            h('div', { className: 'gf-row gf-lead-row', style: { marginTop: 6 } },
+            h('div', { className: 'gf-row' }, buttons.map(function (b) {
+              const orig = b.props.onClick;
+              return React.cloneElement ? React.cloneElement(b, { onClick: stop(orig) }) : b;
+            }))),
+          h('div', { className: 'gf-session-body' },
+            h('div', { className: 'gf-row gf-lead-row' },
               h('label', { className: 'gf-sub', htmlFor: 'gf-lead-' + row.sessionId }, '提前（分钟）'),
               h('input', {
                 id: 'gf-lead-' + row.sessionId,
@@ -632,12 +686,47 @@ details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8
               h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', disabled: busy || row.leadMinutes == null, onClick: function () { setLead(''); actions.run('lead:' + row.sessionId, '/session-lead', { sessionId: row.sessionId, minutes: null }); } }, '跟随全局'))));
       }
 
+      // ---- 工作区折叠状态（localStorage，读失败就全部展开） -------------------
+      const WS_KEY = 'gaofeng-guard-ws-closed';
+      function readClosedWs() {
+        try {
+          const raw = window.localStorage.getItem(WS_KEY);
+          const arr = raw ? JSON.parse(raw) : [];
+          const m = {};
+          if (Array.isArray(arr)) arr.forEach(function (k) { if (typeof k === 'string') m[k] = true; });
+          return m;
+        } catch (e) { return {}; }
+      }
+      function writeClosedWs(m) {
+        try {
+          window.localStorage.setItem(WS_KEY, JSON.stringify(Object.keys(m).filter(function (k) { return m[k]; })));
+        } catch (e) { /* 忽略 */ }
+      }
+
       // ---- 面板（main） ------------------------------------------------------
       function Panel() {
         const s = useSnap();
         const actions = useActions();
         const [showAll, setShowAll] = useState(false);
+        const [closedWs, setClosedWs] = useState(readClosedWs);
         const snap = s.snap;
+        const wsGroups = snap ? logic.sessionGroupsOf(snap) : [];
+        const toggleWs = function (key, closed) {
+          setClosedWs(function (prev) {
+            const next = Object.assign({}, prev);
+            if (closed) next[key] = true; else delete next[key];
+            writeClosedWs(next);
+            return next;
+          });
+        };
+        const setAllWs = function (closed) {
+          setClosedWs(function () {
+            const next = {};
+            if (closed) wsGroups.forEach(function (g) { next[g.key] = true; });
+            writeClosedWs(next);
+            return next;
+          });
+        };
         if (!snap) {
           return h('div', { className: 'gf-root gf-page' },
             h('div', { className: 'gf-inner' },
@@ -746,11 +835,29 @@ details.gf-adv>summary:hover,.gf-models{display:flex;flex-direction:column;gap:8
                   })),
 
             h('div', { className: 'gf-card' },
-              h('p', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）'),
+              h('div', { className: 'gf-between' },
+                h('p', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）'),
+                wsGroups.length > 1 ? h('div', { className: 'gf-row' },
+                  h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(false); } }, '全部展开'),
+                  h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { setAllWs(true); } }, '全部折叠')) : null),
               snap.sessions.length === 0
                 ? h('div', { className: 'gf-empty' }, '没有可见会话')
-                : h('div', { className: 'gf-col' }, snap.sessions.map(function (row) {
-                    return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
+                : h('div', { className: 'gf-col', style: { marginTop: 8 } }, wsGroups.map(function (g) {
+                    const closed = !!closedWs[g.key];
+                    return h('details', {
+                      key: g.key,
+                      className: 'gf-ws',
+                      open: !closed,
+                      onToggle: function (e) { toggleWs(g.key, !e.currentTarget.open); },
+                    },
+                      h('summary', null,
+                        h('span', { className: 'gf-chev', 'aria-hidden': 'true' }, h(IcoChev)),
+                        h('span', null, g.label),
+                        h('span', { className: 'gf-tag' }, g.rows.length + ' 个会话'),
+                        g.path ? h('span', { className: 'gf-ws-path', title: g.path }, g.path) : null),
+                      h('div', { className: 'gf-ws-body gf-col' }, g.rows.map(function (row) {
+                        return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
+                      })));
                   }))),
 
             h('details', { className: 'gf-details' },

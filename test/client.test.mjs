@@ -195,3 +195,24 @@ test('UI 重写新增纯逻辑：状态色调映射与今日非零 chips', () =>
   assert.deepEqual(L.todayChipsOf(snapBase({})), [])
   assert.deepEqual(L.todayChipsOf(null), [])
 })
+
+test('工作区分组：按 workspace 路径分组、标签取末段、未知归最后', () => {
+  const snap = snapBase({
+    sessions: [
+      rowBase({ sessionId: 's-1', workspace: '/Users/aj/Documents/deepseek-harness/开发项目' }),
+      rowBase({ sessionId: 's-2', workspace: '/Users/aj/dsh-plugins/jy-toolbox/' }),
+      rowBase({ sessionId: 's-3', workspace: '/Users/aj/Documents/deepseek-harness/开发项目' }),
+      rowBase({ sessionId: 's-4', workspace: '' }),
+    ],
+  })
+  const groups = L.sessionGroupsOf(snap)
+  assert.equal(groups.length, 3)
+  const byLabel = Object.fromEntries(groups.map((g) => [g.label, g]))
+  assert.deepEqual(byLabel['jy-toolbox'].rows.map((r) => r.sessionId), ['s-2'])
+  assert.deepEqual(byLabel['开发项目'].rows.map((r) => r.sessionId), ['s-1', 's-3'])
+  assert.equal(byLabel['未知工作区'].key, '__unknown__')
+  assert.equal(groups[groups.length - 1].key, '__unknown__')
+  assert.deepEqual(L.sessionGroupsOf(null), [])
+  assert.equal(L.workspaceLabelOf('/a/b/c/'), 'c')
+  assert.equal(L.workspaceLabelOf(''), '未知工作区')
+})

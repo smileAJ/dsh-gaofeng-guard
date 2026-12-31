@@ -167,6 +167,7 @@ function createHost(ctx, log) {
       }
     }
     const modelText = [provider, model].filter(Boolean).join(' ')
+    const cwd = typeof header.cwd === 'string' ? header.cwd : ''
     return {
       agent,
       sessionId,
@@ -174,6 +175,7 @@ function createHost(ctx, log) {
       status: agent.status,
       isSubagent,
       parentSessionId,
+      cwd,
       provider,
       model,
       modelText,
@@ -799,7 +801,7 @@ export function apply(ctx, pluginConfig) {
     })
     // 5) 定时器
     scheduleNext()
-    log({ type: 'start', version: '0.3.2', dir, phase: gate.phase })
+    log({ type: 'start', version: '0.5.0', dir, phase: gate.phase })
     return () => {
       if (timer) clearTimeout(timer)
       timer = null

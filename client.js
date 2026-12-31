@@ -1,8 +1,7 @@
 /* DSH-高峰守卫 · Client 侧（手写 __ModuleLoader__ bundle，无需构建工具）
  *  - conversation.session.header.actions  会话头部状态：本会话是否被高峰冻结（已放行的会话不显示）
  *  - conversation.input.overlay   输入卡片右上角上方：高峰横幅 + 状态胶囊（放行菜单）
- *  - sidebar.panellist + main   高峰守卫面板：暂存列表、会话放行/撤销
- *  - settings.section   设置页「高峰守卫」：时段、提前量、自动放行、模型范围、模拟、文案
+ *  - sidebar.panellist + main   高峰守卫面板：状态 Hero、设置（时段、提前量、自动放行、模型范围、模拟、节假日、文案）、会话放行/撤销、暂存消息
  */
 (function () {
   window.__ModuleLoader__.load({
@@ -640,6 +639,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
 .gf-lead-row{gap:6px;align-items:center;flex-wrap:wrap}
 .gf-lead-input{width:84px;min-height:26px;padding:2px 6px;font-size:12px}
 .gf-savebar{position:sticky;top:0;z-index:5;background:var(--gf-bg);padding:10px 0 12px;border-bottom:1px solid var(--gf-border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gf-savebar-embed{position:static;background:transparent;padding:0 0 10px;border-bottom:1px solid var(--gf-border)}
+.gf-embed{gap:12px}
+.gf-settings-card{padding-top:12px}
 .gf-cardhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .gf-step{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--gf-bg-3);color:var(--gf-text-2);font-size:11px;font-weight:650;flex:none}
 .gf-details{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);background:var(--gf-bg);padding:8px 12px}
@@ -925,36 +927,12 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('revoke:' + row.sessionId, '/revoke', { sessionId: row.sessionId }); } }, '撤销放行'))));
               })) : null,
 
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-between' },
-                h('p', { className: 'gf-section-title' }, '暂存消息（' + heldPlans.length + '）'),
-                heldPlans.length > 1 ? h('span', { className: 'gf-sub' }, '多条可合并放行；「放行此条并继续」只放这一条') : null),
-              heldPlans.length === 0
-                ? h('div', { className: 'gf-empty' }, '当前没有暂存的消息')
-                : groups.map(function (g) {
-                    const gname = g.sessionTitle || ('会话 ' + String(g.sessionId).slice(0, 12));
-                    return h('div', { key: g.sessionId, className: 'gf-group' },
-                      h('div', { className: 'gf-between' },
-                        h('div', { className: 'gf-name-wrap' },
-                          h('span', { className: 'gf-name', title: gname }, gname),
-                          h('span', { className: 'gf-tag is-held' }, '暂存 ' + g.plans.length + ' 条')),
-                        g.plans.length > 1 ? h('button', {
-                          className: 'gf-btn gf-btn-primary gf-btn-sm',
-                          disabled: busy,
-                          title: '把这个会话暂存的消息合并成 1 条送达，并在本高峰内放行该会话',
-                          onClick: function () { actions.run('merged:' + g.sessionId, '/release-merged', { sessionId: g.sessionId }); },
-                        }, '合并放行（' + g.plans.length + ' 条）') : null),
-                      g.plans.map(function (p) {
-                        return h('div', { key: p.itemId, className: 'gf-plan' },
-                          h('div', { className: 'gf-between' },
-                            h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt)),
-                            h('div', { className: 'gf-row' },
-                              h('button', { className: 'gf-btn gf-btn-primary gf-btn-sm', disabled: busy, title: '只放这一条，并在本高峰内放行该会话', onClick: function () { actions.run('continue:' + p.itemId, '/release-item', { itemId: p.itemId, andContinue: true }); } }, '放行此条并继续'),
-                              h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, title: '只放这一条', onClick: function () { actions.run('one:' + p.itemId, '/release-item', { itemId: p.itemId }); } }, '放行'),
-                              h('button', { className: 'gf-btn gf-btn-sm gf-btn-danger', disabled: busy, onClick: function () { actions.run('rm:' + p.itemId, '/remove-item', { itemId: p.itemId }); } }, '移除'))),
-                          h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'));
-                      }));
-                  })),
+            h('div', { className: 'gf-card gf-settings-card' },
+              h('div', { className: 'gf-cardhead' },
+                h('p', { className: 'gf-section-title' }, '设置'),
+                h('span', { className: 'gf-sub' }, '开关、时间规则、节假日、文案；改完点「保存」生效')),
+              h(SettingsSection, { embedded: true })),
+
 
             h('div', { className: 'gf-card gf-sessions-card' },
               h('div', { className: 'gf-between gf-sessions-head' },
@@ -1017,6 +995,36 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                       })());
                   })))),
 
+            h('div', { className: 'gf-card' },
+              h('div', { className: 'gf-between' },
+                h('p', { className: 'gf-section-title' }, '暂存消息（' + heldPlans.length + '）'),
+                heldPlans.length > 1 ? h('span', { className: 'gf-sub' }, '多条可合并放行；「放行此条并继续」只放这一条') : null),
+              heldPlans.length === 0
+                ? h('div', { className: 'gf-empty' }, '当前没有暂存的消息')
+                : groups.map(function (g) {
+                    const gname = g.sessionTitle || ('会话 ' + String(g.sessionId).slice(0, 12));
+                    return h('div', { key: g.sessionId, className: 'gf-group' },
+                      h('div', { className: 'gf-between' },
+                        h('div', { className: 'gf-name-wrap' },
+                          h('span', { className: 'gf-name', title: gname }, gname),
+                          h('span', { className: 'gf-tag is-held' }, '暂存 ' + g.plans.length + ' 条')),
+                        g.plans.length > 1 ? h('button', {
+                          className: 'gf-btn gf-btn-primary gf-btn-sm',
+                          disabled: busy,
+                          title: '把这个会话暂存的消息合并成 1 条送达，并在本高峰内放行该会话',
+                          onClick: function () { actions.run('merged:' + g.sessionId, '/release-merged', { sessionId: g.sessionId }); },
+                        }, '合并放行（' + g.plans.length + ' 条）') : null),
+                      g.plans.map(function (p) {
+                        return h('div', { key: p.itemId, className: 'gf-plan' },
+                          h('div', { className: 'gf-between' },
+                            h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt)),
+                            h('div', { className: 'gf-row' },
+                              h('button', { className: 'gf-btn gf-btn-primary gf-btn-sm', disabled: busy, title: '只放这一条，并在本高峰内放行该会话', onClick: function () { actions.run('continue:' + p.itemId, '/release-item', { itemId: p.itemId, andContinue: true }); } }, '放行此条并继续'),
+                              h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, title: '只放这一条', onClick: function () { actions.run('one:' + p.itemId, '/release-item', { itemId: p.itemId }); } }, '放行'),
+                              h('button', { className: 'gf-btn gf-btn-sm gf-btn-danger', disabled: busy, onClick: function () { actions.run('rm:' + p.itemId, '/remove-item', { itemId: p.itemId }); } }, '移除'))),
+                          h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'));
+                      }));
+                  })),
             h('details', { className: 'gf-details' },
               h('summary', null, '最近操作（' + logs.length + '）'),
               logs.length === 0
@@ -1044,10 +1052,10 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                   h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'));
               })) : null,
 
-            h('div', { className: 'gf-muted' }, '时段、提前量、自动放行、模型范围、模拟开关在「设置 → 高峰守卫」里改。')));
+            h('div', { className: 'gf-muted' }, '设置已移到本页上方「设置」卡片；会话清单与左侧栏一致。')));
       }
 
-      // ---- 设置页（settings.section） -----------------------------------------
+      // ---- 设置（嵌入侧栏面板的「设置」卡片；不再单独占设置页一栏） ------------
       function defaultDraft(snap) {
         const cfg = snap && snap.config ? snap.config : {};
         const year = String(new Date(snap && snap.now ? snap.now : Date.now()).getFullYear());
@@ -1076,7 +1084,8 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         return String(text || '').split(/[\s,，;；]+/).map(function (t) { return t.trim(); }).filter(function (t) { return /^\d{4}-\d{2}-\d{2}$/.test(t); });
       }
 
-      function SettingsSection() {
+      function SettingsSection(props) {
+        const embedded = !!(props && props.embedded);
         const s = useSnap();
         const actions = useActions();
         const [draft, setDraft] = useState(null);
@@ -1162,10 +1171,9 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         const leadId = 'gf-set-lead';
         const revId = 'gf-set-review';
 
-        return h('div', { className: 'gf-root gf-page' },
-          h('div', { className: 'gf-inner' },
-            h('div', { className: 'gf-savebar' },
-              h('div', { className: 'gf-col', style: { gap: 2 } },
+        const inner = [
+            h('div', { className: 'gf-savebar' + (embedded ? ' gf-savebar-embed' : '') },
+              embedded ? null : h('div', { className: 'gf-col', style: { gap: 2 } },
                 h('p', { className: 'gf-title' }, '高峰守卫'),
                 h('div', { className: 'gf-sub' }, '控制对话在 DeepSeek 高峰时段暂停、临近高峰收尾、闲时自动放行')),
               h('div', { className: 'gf-row' },
@@ -1289,7 +1297,10 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                 h('div', { className: 'gf-field' },
                   h('label', { className: 'gf-label', htmlFor: 'gf-msg-resume' }, '继续指令'),
                   h('textarea', { id: 'gf-msg-resume', className: 'gf-input', style: { minHeight: 88 }, value: draft.resumeMessage, onChange: function (e) { patch({ resumeMessage: e.target.value }); } })))),
-            s.error ? h('div', { className: 'gf-error' }, '状态刷新失败：' + s.error) : null));
+            s.error ? h('div', { className: 'gf-error' }, '状态刷新失败：' + s.error) : null];
+        return embedded
+          ? h('div', { className: 'gf-root gf-col gf-embed' }, inner)
+          : h('div', { className: 'gf-root gf-page' }, h('div', { className: 'gf-inner' }, inner));
       }
 
       // ---- 设置页：模型勾选（从 DSH 模型目录实时读取） -------------------------
@@ -1465,7 +1476,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
             { key: 'wrap', label: '立即收尾运行中会话', run: function () { run('wrap', '/wrap-now', {}); } },
           ] });
         } else {
-          groups.push({ key: 'off', title: '', items: [{ key: 'off', label: '未启用，在「设置 → 高峰守卫」打开', disabled: true }] });
+          groups.push({ key: 'off', title: '', items: [{ key: 'off', label: '未启用，在侧栏「高峰守卫 → 设置」打开', disabled: true }] });
         }
         const menu = [];
         groups.forEach(function (g, gi) {
@@ -1549,11 +1560,6 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         ctx.slots.inject('main', function () {
           return ctx.slots.register({ name: 'main', key: PANEL_ID }, function () {
             return h(Boundary, null, h(Panel));
-          });
-        });
-        ctx.slots.inject('settings.section', function () {
-          return ctx.slots.register({ name: 'settings.section', id: PANEL_ID, order: 47, label: function () { return '高峰守卫'; } }, function () {
-            return h(Boundary, null, h(SettingsSection));
           });
         });
         ctx.slots.inject('conversation.input.overlay', function () {

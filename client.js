@@ -315,6 +315,14 @@
           });
           return groups;
         },
+        // 工作区模式每组默认只露前 5 条（与侧栏一致），其余折叠成「展开其余 N 个会话」
+        groupRowsLimit: 5,
+        visibleGroupRows: function (rows, mode, moreOpen, limit) {
+          const list = Array.isArray(rows) ? rows : [];
+          const max = limit == null ? logic.groupRowsLimit : limit;
+          if (mode !== 'workspace' || moreOpen || list.length <= max) return { rows: list, rest: 0 };
+          return { rows: list.slice(0, max), rest: list.length - max };
+        },
         // 状态色调统一映射：颜色只做辅助，文字/图标才是主信号
         toneOf: function (kind) {
           const map = { open: 'ok', warn: 'warn', gaofeng: 'danger', ok: 'ok', exempt: 'accent', info: 'info' };
@@ -814,6 +822,7 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
         const [groupMode, setGroupMode] = useState(readGroupMode);
         const [sessionsOpen, setSessionsOpen] = useState(true);
         const [refreshing, setRefreshing] = useState(false);
+        const [moreWs, setMoreWs] = useState({});
         const snap = s.snap;
         const wsGroups = snap ? logic.sessionGroupsOf(snap, groupMode) : [];
         const changeMode = function (mode) { setGroupMode(mode); writeGroupMode(mode); };
@@ -822,6 +831,13 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
             const next = Object.assign({}, prev);
             if (closed) next[key] = true; else delete next[key];
             writeClosedWs(next);
+            return next;
+          });
+        };
+        const toggleMore = function (key, open) {
+          setMoreWs(function (prev) {
+            const next = Object.assign({}, prev);
+            if (open) next[key] = true; else delete next[key];
             return next;
           });
         };
@@ -983,9 +999,22 @@ details.gf-adv>summary:hover,.gf-details>summary:hover{color:var(--gf-text)}
                         h('span', null, g.label),
                         h('span', { className: 'gf-tag' }, g.rows.length + ' 个会话'),
                         g.path ? h('span', { className: 'gf-ws-path', title: g.path }, g.path) : null),
-                      h('div', { className: 'gf-ws-body gf-col' }, g.rows.map(function (row) {
-                        return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
-                      })));
+                      (function () {
+                        const moreOpen = !!moreWs[g.key];
+                        const view = logic.visibleGroupRows(g.rows, groupMode, moreOpen);
+                        return h('div', { className: 'gf-ws-body gf-col' },
+                          view.rows.map(function (row) {
+                            return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
+                          }),
+                          view.rest > 0 || (moreOpen && groupMode === 'workspace' && g.rows.length > logic.groupRowsLimit)
+                            ? h('button', {
+                                type: 'button',
+                                className: 'gf-btn gf-btn-sm gf-btn-ghost gf-more-btn',
+                                'aria-expanded': moreOpen ? 'true' : 'false',
+                                onClick: function () { toggleMore(g.key, !moreOpen); },
+                              }, moreOpen ? '收起' : '展开其余 ' + view.rest + ' 个会话')
+                            : null);
+                      })());
                   })))),
 
             h('details', { className: 'gf-details' },

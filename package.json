@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-gaofeng-guard",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "type": "module",
   "description": "DSH-高峰守卫：控制对话框在 DeepSeek 高峰时段暂停、临近高峰收尾、闲时自动放行，并支持按会话手动放行",

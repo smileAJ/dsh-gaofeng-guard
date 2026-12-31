@@ -27,10 +27,10 @@ v0.5.2 · 63 项单测全绿（`node --test test/*.test.mjs`：时间引擎 13 +
 | `cordis.patch.yml` | 插件挂载补丁 |
 | `test/schedule.test.mjs` | 时间引擎单测（13 项，含 `models` 清洗、`parseHolidayCn`、节假日表优先级） |
 | `test/gate.test.mjs` | 门禁状态机单测（9 项，含模型勾选与「子代理高峰期间自由启动」） |
-| `test/plugin.test.mjs` | 插件入口集成测试（9 项：冻结 → 暂存 → 放行 → 撤销 → 落盘 → 鉴权；`GET /models`；重载后暂存不丢；重载不叠加包装；自动获取节假日表三条路径；外部节假日文件热重载） |
+| `test/plugin.test.mjs` | 插件入口集成测试（10 项：冻结 → 暂存 → 放行 → 撤销 → 落盘 → 鉴权；`GET /models`；重载后暂存不丢；重载不叠加包装；自动获取节假日表三条路径；外部节假日文件热重载；最近使用时间 activityAt） |
 | `test/features.test.mjs` | 新功能单测（13 项：节假日文件/覆盖提醒/下一高峰、会话提前量、today 放行、永久放行复核、放行此条并继续、合并放行与失败回滚、模型通配、今日摘要） |
 | `test/routes.test.mjs` | 新接口集成测试（1 项：/review、/session-lead、/release(today)、/release-item(andContinue)、/release-merged、holidayFile 读写） |
-| `test/client.test.mjs` | 客户端纯逻辑单测（15 项：模型通配、整组通配勾选、头部状态、胶囊状态、横幅状态、会话标签、暂存分组、复核可见性、今日摘要、日志文案、节假日开关文案、状态色调与今日非零 chips、工作区分组、按放行状态分组） |
+| `test/client.test.mjs` | 客户端纯逻辑单测（17 项：模型通配、整组通配勾选、头部状态、胶囊状态、横幅状态、会话标签、暂存分组、复核可见性、今日摘要、日志文案、节假日开关文案、状态色调与今日非零 chips、工作区分组、按放行状态分组、组内按最近使用排序） |
 
 ## 运行
 

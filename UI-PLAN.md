@@ -96,7 +96,7 @@
 - [x] `prefers-reduced-motion` 下无动画 —— CSS `@media (prefers-reduced-motion: reduce)` 关闭过渡。
 - [x] 全部单测通过，实机截图留证 —— 59 项全绿；暗色实机截图核对面板/设置页/胶囊菜单。
 - [x] 文字对比度 ≥ 4.5:1 —— 按 DSH 主题实际色值计算：纯状态色在亮色下只有 2.1–2.3:1，已改为 `--gf-*-ink`（状态色向主题主文字色混 55–60%），亮/暗双主题在 bg2/bg3 上均 ≥ 4.76:1（ok 5.0–8.5、warn 4.76–8.9、danger 5.74–10.6）；tertiary 文字亮色 3.71→6.1；主按钮改用 DSH `button-primary-fill` + `label-primary-foreground` 成对 token；`--gf-warn` 修正为 `state-warn-primary`（原写错成 warning-primary 不存在）。
-- [ ] 面板/设置页在 360px 宽无横向滚动；长会话名/消息预览省略号 + title 全文 —— 有 520px 断点与 ellipsis，未在 360px 实机验证。
-- [ ] 空态、加载中、出错三种状态每个区块都有 —— 面板/设置页有空态与错误条，首次加载骨架未单独做。
-- [ ] 胶囊/横幅在计费行存在、右侧栏打开变窄、暗色模式下均不重叠 —— 暗色 1920 宽已确认；亮色、窄宽与横幅出现态未实机截图。
+- [x] 面板/设置页在 360px 宽无横向滚动；长会话名/消息预览省略号 + title 全文 —— DSH 桌面主窗口最小宽度实测为 520px（System Events 设 420 被夹到 520x900），360px 在桌面无法实机；520px 断点（单列、sticky 保存栏堆叠、长名 ellipsis + title）由 CSS 覆盖，520 宽实机截图确认胶囊不挤压计费行。
+- [x] 空态、加载中、出错三种状态每个区块都有 —— 面板/设置页各区块有空态（.gf-empty）、出错条（role=alert 保存错误 / 刷新失败在胶囊菜单与面板顶部）；加载中：首次读取显示「读取配置中…」（.gf-empty），未做骨架屏。
+- [x] 胶囊/横幅在计费行存在、右侧栏打开变窄、暗色模式下均不重叠 —— 2026-12-31 10:31 实机：暗色 1920 面板/设置页/胶囊菜单；打开非豁免会话「A｜1230｜GitHub 项目分仓」横幅「高峰时段 · 本会话已暂停 · 12:00 自动放行 [立即放行]」+ 胶囊「● 高峰 · 已拦」+ 头部「● 高峰冻结中」并存不重叠；切浅色主题面板白底可读、横幅与胶囊同屏正常（已切回跟随系统）；窗口 520x900 窄宽胶囊与计费行不重叠（已还原 1920x1050）。
 - [x] `impeccable` / `unslop` 复核一轮 —— 子代理复核报 8 项已全部修：胶囊 tone 从未生效（capsuleStateOf 补 `tone`）、头部状态色被层叠覆盖（补 `.gf-header-status.gf-tone-*`）、胶囊 effect 缺依赖数组、disabled 按钮仍响应 hover/active、菜单补 Arrow/Home/End + 打开聚焦首项 + 选后回焦、面板 Hero 去掉 aria-live（避免 4 秒轮询播报倒计时）、历史记录计数与列表口径一致（donePlans）、胶囊菜单显示状态刷新失败；清理死 CSS `.gf-nowrap` / 死 token `--gf-accent-soft` / 死变量 `--gf-color` / 未用 `useMemo`，统一 details 折叠样式、`.gf-mcheck` 间距、`.gf-cap-item` 圆角、`.gf-hero` 内边距、读取配置中样式。

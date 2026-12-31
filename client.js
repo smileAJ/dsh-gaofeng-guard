@@ -202,6 +202,17 @@
       // ---- 纯逻辑（不碰 DOM，可单测：模块导出 __logic） ------------------------
       const logic = {
         sessionRowOf: sessionRowOf,
+        // 状态色调统一映射：颜色只做辅助，文字/图标才是主信号
+        toneOf: function (kind) {
+          const map = { open: 'ok', warn: 'warn', gaofeng: 'danger', ok: 'ok', exempt: 'accent', info: 'info' };
+          return 'gf-tone-' + (map[kind] || 'info');
+        },
+        // 今日摘要 chips：只显示非零项（面板用）
+        todayChipsOf: function (snap) {
+          const c = (snap && snap.today && snap.today.counts) || {};
+          const all = logic.todaySummaryOf(snap);
+          return all.filter(function (t) { return (c[t.key] || 0) > 0; });
+        },
         providerWildcard: function (providerId) { return providerId + '/*'; },
         modelMatchesList: function (models, key) {
           if (!Array.isArray(models) || models.length === 0 || !key) return false;
@@ -362,79 +373,148 @@
         },
       };
 
-      // ---- 样式 --------------------------------------------------------------
+      // ---- 样式（v0.4.0：token 化，跟 DSH 主题亮/暗色；颜色必配文字/图标） ------
+      const TOKENS = `
+  --gf-bg:var(--dsw-alias-bg-layer-1,#fff);
+  --gf-bg-2:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.05));
+  --gf-bg-3:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.1));
+  --gf-border:var(--dsw-alias-border-l2,rgba(128,128,128,.22));
+  --gf-border-strong:var(--dsw-alias-border-l3,rgba(128,128,128,.42));
+  --gf-text:var(--dsw-alias-label-primary,#1f2329);
+  --gf-text-2:var(--dsw-alias-label-secondary,#5c6675);
+  --gf-text-3:var(--dsw-alias-label-tertiary,#8a94a3);
+  --gf-accent:var(--dsw-alias-state-business-primary,#2563eb);
+  --gf-accent-fg:#fff;
+  --gf-accent-soft:rgba(37,99,235,.12);
+  --gf-ok:var(--dsw-alias-state-success-primary,#15803d);
+  --gf-ok-soft:rgba(22,163,74,.12);
+  --gf-warn:var(--dsw-alias-state-warning-primary,#b45309);
+  --gf-warn-soft:rgba(217,119,6,.14);
+  --gf-danger:var(--dsw-alias-state-error-primary,#dc2626);
+  --gf-danger-soft:rgba(220,38,38,.12);
+  --gf-r-sm:8px;--gf-r-md:10px;--gf-r-lg:12px;--gf-r-pill:999px;
+  --gf-shadow:0 8px 28px rgba(0,0,0,.18);
+  --gf-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+`;
       const CSS = `
-.gf-root{color:var(--dsw-alias-label-primary,#1f2329);font-size:13px;line-height:1.5}
-.gf-page{height:100%;overflow:auto;background:var(--dsw-alias-bg-layer-1,#fff)}
-.gf-inner{max-width:860px;margin:0 auto;padding:28px 24px 64px;display:flex;flex-direction:column;gap:16px}
-.gf-card{border:1px solid rgba(128,128,128,.22);border-radius:12px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.04));padding:14px 16px}
-.gf-title{font-size:18px;font-weight:650;margin:0}
-.gf-sub{color:var(--dsw-alias-label-secondary,#5c6675);font-size:12px}
-.gf-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gf-root,.gf-topbar,.gf-header-status{${TOKENS}}
+.gf-root{color:var(--gf-text);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+.gf-root *{box-sizing:border-box}
+.gf-root button:focus-visible,.gf-root input:focus-visible,.gf-root select:focus-visible,.gf-root textarea:focus-visible,.gf-root summary:focus-visible,.gf-cap:focus-visible,.gf-cap-item:focus-visible,.gf-banner button:focus-visible{outline:2px solid var(--gf-accent);outline-offset:2px}
+.gf-page{height:100%;overflow:auto;background:var(--gf-bg)}
+.gf-inner{max-width:880px;margin:0 auto;padding:24px 20px 64px;display:flex;flex-direction:column;gap:14px}
+.gf-card{border:1px solid var(--gf-border);border-radius:var(--gf-r-lg);background:var(--gf-bg-2);padding:14px 16px}
+.gf-hero{border:1px solid var(--gf-border);border-radius:var(--gf-r-lg);background:var(--gf-bg-2);padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.gf-title{font-size:18px;font-weight:650;margin:0;letter-spacing:-.1px}
+.gf-hero-line{font-size:15px;font-weight:600;line-height:1.4}
+.gf-section-title{font-size:13px;font-weight:650;margin:0}
+.gf-sub{color:var(--gf-text-2);font-size:12px;line-height:1.5}
+.gf-muted{color:var(--gf-text-3);font-size:12px}
+.gf-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .gf-between{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.gf-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;border:1px solid var(--gf-color,#64748b);color:var(--gf-color,#64748b);font-weight:600;font-size:12px;white-space:nowrap}
+.gf-col{display:flex;flex-direction:column;gap:8px}
 .gf-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.gf-tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;background:rgba(128,128,128,.14);color:var(--dsw-alias-label-secondary,#5c6675);white-space:nowrap}
-.gf-tag.is-held{background:rgba(220,38,38,.12);color:#dc2626}
-.gf-tag.is-ok{background:rgba(22,163,74,.12);color:#16a34a}
-.gf-tag.is-warn{background:rgba(217,119,6,.14);color:#b45309}
-.gf-btn{appearance:none;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;white-space:nowrap}
-.gf-btn:hover{border-color:rgba(128,128,128,.6)}
-.gf-btn:disabled{opacity:.5;cursor:default}
-.gf-btn-primary{background:#2563eb;border-color:#2563eb;color:#fff}
-.gf-btn-primary:hover{background:#1d4ed8;border-color:#1d4ed8}
-.gf-btn-danger{color:#dc2626;border-color:rgba(220,38,38,.45)}
-.gf-btn-sm{padding:2px 9px;font-size:11px}
-.gf-header-status{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary,#5c6675);white-space:nowrap}
-.gf-plan{border:1px solid rgba(128,128,128,.18);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
-.gf-plan-text{white-space:pre-wrap;word-break:break-word;font-size:12px;color:var(--dsw-alias-label-primary,#1f2329);max-height:72px;overflow:hidden}
-.gf-session{border:1px solid rgba(128,128,128,.18);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
-.gf-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
-.gf-empty{color:var(--dsw-alias-label-tertiary,#8a94a3);font-size:12px;padding:6px 0}
-.gf-error{color:#dc2626;font-size:12px}
-.gf-ok{color:#16a34a;font-size:12px}
+.gf-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:var(--gf-r-pill);border:1px solid currentColor;font-weight:600;font-size:12px;white-space:nowrap}
+.gf-tag{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:var(--gf-r-pill);font-size:11px;line-height:18px;background:var(--gf-bg-3);color:var(--gf-text-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.gf-tag.is-held{background:var(--gf-danger-soft);color:var(--gf-danger)}
+.gf-tag.is-ok{background:var(--gf-ok-soft);color:var(--gf-ok)}
+.gf-tag.is-warn{background:var(--gf-warn-soft);color:var(--gf-warn)}
+.gf-tone-ok{color:var(--gf-ok)}
+.gf-tone-warn{color:var(--gf-warn)}
+.gf-tone-danger{color:var(--gf-danger)}
+.gf-tone-accent{color:var(--gf-accent)}
+.gf-tone-info{color:var(--gf-text-2)}
+.gf-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:30px;border:1px solid var(--gf-border-strong);background:transparent;color:var(--gf-text);border-radius:var(--gf-r-sm);padding:5px 12px;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap;font-family:inherit;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.gf-btn:hover{border-color:var(--gf-text-3);background:var(--gf-bg-3)}
+.gf-btn:active{background:var(--gf-bg-3)}
+.gf-btn:disabled{opacity:.45;cursor:default}
+.gf-btn-primary{background:var(--gf-accent);border-color:var(--gf-accent);color:var(--gf-accent-fg)}
+.gf-btn-primary:hover{background:var(--gf-accent);border-color:var(--gf-accent);filter:brightness(1.08)}
+.gf-btn-ghost{border-color:transparent;color:var(--gf-text-2)}
+.gf-btn-ghost:hover{color:var(--gf-text);border-color:transparent;background:var(--gf-bg-3)}
+.gf-btn-danger{color:var(--gf-danger);border-color:color-mix(in srgb,var(--gf-danger) 45%,transparent)}
+.gf-btn-danger:hover{border-color:var(--gf-danger);background:var(--gf-danger-soft)}
+.gf-btn-sm{min-height:26px;padding:3px 9px;font-size:12px}
+.gf-header-status{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;color:var(--gf-text-2);white-space:nowrap}
+.gf-plan{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:var(--gf-bg)}
+.gf-plan-text{white-space:pre-wrap;word-break:break-word;font-size:12px;color:var(--gf-text);max-height:72px;overflow:hidden}
+.gf-session{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--gf-bg)}
+.gf-session.is-exempt{opacity:.82}
+.gf-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
+.gf-name-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 220px}
+.gf-empty{color:var(--gf-text-3);font-size:12px;padding:6px 0}
+.gf-error{color:var(--gf-danger);font-size:12px}
+.gf-ok{color:var(--gf-ok);font-size:12px}
 .gf-field{display:flex;flex-direction:column;gap:4px;min-width:180px}
-.gf-label{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#5c6675)}
-.gf-input{width:100%;box-sizing:border-box;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:5px 8px;font-size:12px;background:var(--dsw-alias-bg-layer-1,#fff);color:inherit;font-family:inherit}
-textarea.gf-input{min-height:64px;resize:vertical;line-height:1.45}
-.gf-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;user-select:none}
-.gf-window{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed rgba(128,128,128,.2)}
+.gf-label{font-size:12px;font-weight:600;color:var(--gf-text-2)}
+.gf-input{width:100%;min-height:30px;border:1px solid var(--gf-border-strong);border-radius:var(--gf-r-sm);padding:5px 8px;font-size:13px;background:var(--gf-bg);color:var(--gf-text);font-family:inherit}
+.gf-input:hover{border-color:var(--gf-text-3)}
+textarea.gf-input{min-height:68px;resize:vertical;line-height:1.45}
+.gf-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;user-select:none;min-height:24px}
+.gf-check input{accent-color:var(--gf-accent);width:14px;height:14px;margin:0}
+.gf-switch{display:inline-flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;user-select:none}
+.gf-switch input{accent-color:var(--gf-accent);width:16px;height:16px;margin:0}
+.gf-window{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed var(--gf-border)}
 .gf-window:last-child{border-bottom:none}
-.gf-day{display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer}
-.gf-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a94a3)}
-.gf-section-title{font-size:13px;font-weight:650;margin:0 0 8px}
+.gf-day{display:inline-flex;align-items:center;gap:3px;font-size:12px;cursor:pointer;min-width:22px;justify-content:center}
+.gf-mono{font-family:var(--gf-mono);font-size:11px;color:var(--gf-text-3)}
 .gf-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary,#5c6675);font-weight:600}
+details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--gf-text-2);font-weight:600;min-height:24px;display:flex;align-items:center}
+details.gf-adv>summary:hover{color:var(--gf-text)}
 .gf-models{display:flex;flex-direction:column;gap:8px;margin-top:6px}
-.gf-mgroup{border:1px solid rgba(128,128,128,.18);border-radius:10px;padding:8px 10px}
+.gf-mgroup{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:8px 10px;background:var(--gf-bg)}
 .gf-mgroup-name{font-size:12px;font-weight:650;margin-bottom:6px}
 .gf-models-row{display:flex;flex-wrap:wrap;gap:6px 14px}
-.gf-mcheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;user-select:none}
-.gf-topbar{position:absolute;right:0;bottom:4px;z-index:40;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px)}
-.gf-cap-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
-.gf-cap{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;border:1px solid rgba(128,128,128,.28);background:transparent;color:var(--dsw-alias-label-secondary,#5c6675);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap}
-.gf-cap:hover{border-color:rgba(128,128,128,.55);color:var(--dsw-alias-label-primary,#1f2329)}
-.gf-cap-menu{position:absolute;bottom:calc(100% + 6px);right:0;z-index:90;min-width:200px;padding:4px;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:var(--dsw-alias-bg-layer-2,#fff);box-shadow:0 6px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
-.gf-cap-item{appearance:none;border:none;background:transparent;color:inherit;text-align:left;padding:5px 8px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap}
-.gf-cap-item:hover{background:rgba(128,128,128,.14)}
-.gf-cap-item:disabled{opacity:.45;cursor:default}
-.gf-cap-note{padding:4px 8px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a94a3);white-space:normal;max-width:240px}
-.gf-banner{display:flex;align-items:center;gap:8px;padding:2px 8px;border-radius:999px;border:1px solid rgba(220,38,38,.35);background:rgba(220,38,38,.07);font-size:11px;line-height:18px;color:var(--dsw-alias-label-primary,#1f2329);flex:0 1 auto;min-width:0;white-space:nowrap}
-.gf-banner-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.gf-today{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(128,128,128,.22)}
+.gf-mcheck{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;user-select:none;min-height:24px}
+.gf-today{margin-top:10px;padding-top:8px;border-top:1px dashed var(--gf-border)}
 .gf-today-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.gf-today-cell{display:inline-flex;align-items:baseline;gap:4px;padding:2px 9px;border-radius:8px;border:1px solid rgba(128,128,128,.2);font-size:11px;color:var(--dsw-alias-label-tertiary,#8a94a3)}
-.gf-today-cell.is-on{border-color:rgba(37,99,235,.45);color:var(--dsw-alias-label-primary,#1f2329)}
-.gf-today-num{font-weight:650;font-size:13px}
-.gf-today-label{font-size:11px}
-.gf-group{border:1px solid rgba(128,128,128,.2);border-radius:10px;padding:8px 10px;margin-top:8px}
-.gf-log{display:flex;gap:8px;align-items:baseline;padding:3px 0;font-size:12px;border-bottom:1px dashed rgba(128,128,128,.14)}
+.gf-chip{display:inline-flex;align-items:baseline;gap:4px;padding:2px 9px;border-radius:var(--gf-r-sm);border:1px solid var(--gf-border);font-size:11px;color:var(--gf-text-2);white-space:nowrap}
+.gf-chip-num{font-weight:650;font-size:13px;color:var(--gf-text)}
+.gf-chip-label{font-size:11px}
+.gf-group{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);padding:10px 12px;margin-top:8px;background:var(--gf-bg);display:flex;flex-direction:column;gap:8px}
+.gf-log{display:flex;gap:8px;align-items:baseline;padding:3px 0;font-size:12px;border-bottom:1px dashed var(--gf-border)}
 .gf-log:last-child{border-bottom:none}
 .gf-log-text{flex:1;min-width:0;word-break:break-word}
-.gf-adv-row{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.gf-remind{border:1px solid color-mix(in srgb,var(--gf-warn) 50%,transparent);background:var(--gf-warn-soft);border-radius:var(--gf-r-lg);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gf-remind-text{flex:1 1 240px;font-size:12px;color:var(--gf-text)}
 .gf-lead-row{gap:6px;align-items:center;flex-wrap:wrap}
-.gf-lead-input{width:92px;padding:2px 6px;font-size:12px;height:24px}
+.gf-lead-input{width:84px;min-height:26px;padding:2px 6px;font-size:12px}
+.gf-savebar{position:sticky;top:0;z-index:5;background:var(--gf-bg);padding:10px 0 12px;border-bottom:1px solid var(--gf-border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gf-cardhead{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+.gf-step{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--gf-bg-3);color:var(--gf-text-2);font-size:11px;font-weight:650;flex:none}
+.gf-details{border:1px solid var(--gf-border);border-radius:var(--gf-r-md);background:var(--gf-bg);padding:8px 12px}
+.gf-details>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--gf-text-2);min-height:24px;display:flex;align-items:center}
+.gf-details>summary:hover{color:var(--gf-text)}
+.gf-nowrap{white-space:nowrap}
+.gf-topbar{position:absolute;right:0;bottom:4px;z-index:40;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);font-variant-numeric:tabular-nums}
+.gf-cap-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
+.gf-cap{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:var(--gf-r-pill);border:1px solid var(--gf-border-strong);background:var(--gf-bg);color:var(--gf-text-2);font-size:11px;line-height:18px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:border-color .15s ease,color .15s ease}
+.gf-cap:hover{border-color:var(--gf-text-3);color:var(--gf-text)}
+.gf-cap-menu{position:absolute;bottom:calc(100% + 6px);right:0;z-index:90;min-width:208px;padding:4px;border-radius:var(--gf-r-md);border:1px solid var(--gf-border-strong);background:var(--gf-bg);box-shadow:var(--gf-shadow);display:flex;flex-direction:column;gap:2px}
+.gf-cap-sep{height:1px;background:var(--gf-border);margin:3px 4px}
+.gf-cap-group{padding:4px 8px 2px;font-size:11px;color:var(--gf-text-3)}
+.gf-cap-item{appearance:none;border:none;background:transparent;color:var(--gf-text);text-align:left;padding:6px 8px;min-height:28px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit;display:flex;align-items:center;gap:6px}
+.gf-cap-item:hover{background:var(--gf-bg-3)}
+.gf-cap-item:disabled{opacity:.45;cursor:default}
+.gf-cap-note{padding:4px 8px;font-size:11px;color:var(--gf-text-3);white-space:normal;max-width:240px}
+.gf-banner{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 9px;border-radius:var(--gf-r-pill);border:1px solid color-mix(in srgb,var(--gf-danger) 40%,transparent);background:var(--gf-danger-soft);font-size:11px;line-height:18px;color:var(--gf-text);flex:0 1 auto;min-width:0;white-space:nowrap}
+.gf-banner.is-held{border-color:color-mix(in srgb,var(--gf-warn) 45%,transparent);background:var(--gf-warn-soft)}
+.gf-banner-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gf-banner-ico{display:inline-flex;align-items:center;color:var(--gf-danger);flex:none}
+.gf-banner.is-held .gf-banner-ico{color:var(--gf-warn)}
+.gf-banner .gf-btn{min-height:20px;padding:1px 8px;font-size:11px;border-radius:var(--gf-r-pill)}
+@media (max-width:520px){.gf-inner{padding:16px 12px 48px}.gf-name-wrap{flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){.gf-root *,.gf-cap,.gf-btn{transition:none!important;animation:none!important}}
 `;
+
+      // ---- 图标（内联 SVG，不用 emoji） ---------------------------------------
+      function Ico(props) {
+        return h('svg', { width: props.size || 14, height: props.size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: props.style },
+          props.children);
+      }
+      function IcoPause() { return h(Ico, null, h('rect', { x: 7, y: 6, width: 3.5, height: 12, rx: 1 }), h('rect', { x: 13.5, y: 6, width: 3.5, height: 12, rx: 1 })); }
+      function IcoClock() { return h(Ico, null, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 7v5l3 2' })); }
+      function IcoWarn() { return h(Ico, null, h('path', { d: 'M12 4l9 16H3z' }), h('path', { d: 'M12 10v4M12 17v.5' })); }
 
       // ---- 错误边界 ----------------------------------------------------------
       class Boundary extends React.Component {
@@ -455,8 +535,9 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         const sid = props && props.sessionId;
         const st = logic.headerStatusOf(snap, sid);
         if (!st) return null;
-        return h('span', { className: 'gf-header-status', title: s.error || nextText(snap) },
-          h('span', { className: 'gf-dot', style: { background: st.color } }),
+        const tone = st.tone || (snap && snap.phase === 'warn' ? 'warn' : 'danger');
+        return h('span', { className: 'gf-header-status ' + logic.toneOf(tone === 'warn' ? 'warn' : 'gaofeng'), title: s.error || nextText(snap), role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
+          h('span', { className: 'gf-dot', style: { background: 'currentColor' } }),
           h('span', null, st.text));
       }
 
@@ -519,30 +600,28 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
             onClick: function () { actions.run('always:' + row.sessionId, '/release', { sessionId: row.sessionId, mode: 'always' }); },
           }, '永久放行'));
         }
-        return h('div', { className: 'gf-session' },
+        return h('div', { className: 'gf-session' + (row.exempt ? ' is-exempt' : '') },
           h('div', { className: 'gf-between' },
-            h('div', { className: 'gf-row', style: { minWidth: 0 } },
+            h('div', { className: 'gf-name-wrap' },
               h('span', { className: 'gf-name', title: name }, name),
               tags),
             h('div', { className: 'gf-row' }, buttons)),
-          h('div', { className: 'gf-row gf-lead-row' },
-            h('span', { className: 'gf-sub' }, '提前收尾'),
-            h('input', {
-              className: 'gf-input gf-lead-input',
-              type: 'number',
-              min: 0,
-              max: 180,
-              placeholder: '跟随全局',
-              value: lead,
-              title: '这个会话单独提前多少分钟发收尾指令；留空 = 跟随全局',
-              onChange: function (e) { setLead(e.target.value); },
-              onKeyDown: function (e) { if (e.key === 'Enter') applyLead(); },
-            }),
-            h('span', { className: 'gf-sub' }, '分钟'),
-            h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: applyLead }, '设置'),
-            row.leadMinutes != null
-              ? h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('lead:' + row.sessionId, '/session-lead', { sessionId: row.sessionId, minutes: null }); } }, '跟随全局')
-              : null));
+          h('details', { className: 'gf-adv' },
+            h('summary', null, '提前收尾：' + (row.leadMinutes == null ? '跟随全局' : row.leadMinutes + ' 分钟')),
+            h('div', { className: 'gf-row gf-lead-row', style: { marginTop: 6 } },
+              h('label', { className: 'gf-sub', htmlFor: 'gf-lead-' + row.sessionId }, '提前（分钟）'),
+              h('input', {
+                id: 'gf-lead-' + row.sessionId,
+                className: 'gf-input gf-lead-input',
+                type: 'number',
+                min: 0,
+                max: 180,
+                placeholder: String(props.globalLead == null ? 10 : props.globalLead),
+                value: lead,
+                onChange: function (e) { setLead(e.target.value); },
+              }),
+              h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: applyLead }, '设置'),
+              h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', disabled: busy || row.leadMinutes == null, onClick: function () { setLead(''); actions.run('lead:' + row.sessionId, '/session-lead', { sessionId: row.sessionId, minutes: null }); } }, '跟随全局'))));
       }
 
       // ---- 面板（main） ------------------------------------------------------
@@ -563,8 +642,9 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         const plansShown = showAll ? snap.plans.slice(0, 120) : snap.plans.slice(0, 20);
         const groups = logic.heldGroupsOf(snap);
         const reviewRows = snap.sessions.filter(function (r) { return r.exemptReviewDue; });
-        const today = logic.todaySummaryOf(snap);
+        const chips = logic.todayChipsOf(snap);
         const logs = (Array.isArray(snap.recentLogs) ? snap.recentLogs : []).slice(-15).reverse();
+        const phaseTone = snap.phase === 'gaofeng' ? 'danger' : snap.phase === 'warn' ? 'warn' : 'ok';
         return h('div', { className: 'gf-root gf-page' },
           h('div', { className: 'gf-inner' },
             h('div', { className: 'gf-between' },
@@ -575,48 +655,50 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
                 phaseBadge(snap),
                 snap.simulated ? h('span', { className: 'gf-tag is-warn' }, '模拟') : null,
                 !snap.enabled ? h('span', { className: 'gf-tag' }, '已停用') : null)),
-            snap.holidayWarning ? h('div', { className: 'gf-card', style: { borderColor: 'rgba(217,119,6,.5)' } },
-              h('div', { className: 'gf-row' },
-                h('span', { className: 'gf-tag is-warn' }, '节假日提醒'),
-                h('span', { style: { fontSize: 12 } }, snap.holidayWarning),
-                h('button', { className: 'gf-btn gf-btn-sm', disabled: actions.busy !== '', onClick: function () { actions.run('holidays-sync', '/holidays-sync', {}); } }, '自动获取节假日表'))) : null,
-            h('div', { className: 'gf-card' },
+
+            h('div', { className: 'gf-hero' },
               h('div', { className: 'gf-between' },
-                h('div', null,
+                h('div', { className: 'gf-col', style: { gap: 4, minWidth: 0, flex: '1 1 260px' } },
                   h('div', { className: 'gf-label' }, '当前状态'),
-                  h('div', { style: { fontWeight: 600, marginTop: 2 } }, nextText(snap)),
+                  h('div', { className: 'gf-hero-line ' + logic.toneOf(phaseTone), role: 'status', 'aria-live': 'polite' }, nextText(snap)),
                   h('div', { className: 'gf-sub' }, '暂存 ' + snap.counts.held + ' 条 · 会话 ' + snap.counts.sessions + ' 个 · 已放行 ' + snap.counts.exempt + ' 个')),
                 h('div', { className: 'gf-row' },
                   h('button', {
                     className: 'gf-btn gf-btn-primary',
                     disabled: busy || snap.counts.held === 0,
                     onClick: function () { actions.run('all', '/release-all', {}); },
-                  }, '全部放行'),
+                  }, busy === 'all' ? '放行中…' : '全部放行'),
                   h('button', {
                     className: 'gf-btn',
                     disabled: busy,
                     title: '立刻给运行中的会话发收尾指令',
                     onClick: function () { actions.run('wrap', '/wrap-now', {}); },
                   }, '立即收尾'))),
-              h('div', { className: 'gf-today' },
+              chips.length > 0 ? h('div', { className: 'gf-today' },
                 h('div', { className: 'gf-label' }, '今日（' + (snap.today && snap.today.day ? snap.today.day : '—') + '）'),
                 h('div', { className: 'gf-today-grid' },
-                  today.map(function (t) {
-                    return h('div', { key: t.key, className: 'gf-today-cell' + (t.value > 0 ? ' is-on' : '') },
-                      h('span', { className: 'gf-today-num' }, String(t.value)),
-                      h('span', { className: 'gf-today-label' }, t.label));
-                  }))),
-              s.error ? h('div', { className: 'gf-error', style: { marginTop: 6 } }, '状态刷新失败：' + s.error) : null,
-              actions.error ? h('div', { className: 'gf-error', style: { marginTop: 6 } }, '操作失败：' + actions.error) : null),
+                  chips.map(function (t) {
+                    return h('span', { key: t.key, className: 'gf-chip', title: t.label },
+                      h('span', { className: 'gf-chip-num' }, String(t.value)),
+                      h('span', { className: 'gf-chip-label' }, t.label));
+                  }))) : null,
+              s.error ? h('div', { className: 'gf-error' }, '状态刷新失败：' + s.error) : null,
+              actions.error ? h('div', { className: 'gf-error' }, '操作失败：' + actions.error) : null),
 
-            reviewRows.length > 0 ? h('div', { className: 'gf-card', style: { borderColor: 'rgba(217,119,6,.5)' } },
-              h('p', { className: 'gf-section-title' }, '永久放行待复核（' + reviewRows.length + '）'),
-              h('div', { className: 'gf-sub', style: { marginBottom: 6 } }, '这些会话已永久放行超过 ' + (snap.config && snap.config.alwaysReviewDays != null ? snap.config.alwaysReviewDays : 7) + ' 天，请确认还要不要继续放行。'),
+            snap.holidayWarning ? h('div', { className: 'gf-remind' },
+              h('span', { className: 'gf-banner-ico', style: { color: 'var(--gf-warn)' } }, h(IcoWarn)),
+              h('span', { className: 'gf-remind-text' }, snap.holidayWarning),
+              h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('holidays-sync', '/holidays-sync', {}); } }, busy === 'holidays-sync' ? '获取中…' : '自动获取节假日表')) : null,
+
+            reviewRows.length > 0 ? h('div', { className: 'gf-card' },
+              h('div', { className: 'gf-between', style: { marginBottom: 4 } },
+                h('p', { className: 'gf-section-title' }, '永久放行待复核（' + reviewRows.length + '）'),
+                h('span', { className: 'gf-sub' }, '已超过 ' + (snap.config && snap.config.alwaysReviewDays != null ? snap.config.alwaysReviewDays : 7) + ' 天，确认是否继续放行')),
               reviewRows.map(function (row) {
                 const name = row.title || ('（未命名会话 ' + String(row.sessionId).slice(0, 12) + '）');
                 return h('div', { key: row.sessionId, className: 'gf-plan', style: { marginTop: 8 } },
                   h('div', { className: 'gf-between' },
-                    h('div', { className: 'gf-row' },
+                    h('div', { className: 'gf-name-wrap' },
                       h('span', { className: 'gf-name', title: name }, name),
                       h('span', { className: 'gf-tag is-warn' }, '已放行 ' + durationText(snap.now - (row.exemptSetAt || snap.now)))),
                     h('div', { className: 'gf-row' },
@@ -627,14 +709,14 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
             h('div', { className: 'gf-card' },
               h('div', { className: 'gf-between' },
                 h('p', { className: 'gf-section-title' }, '暂存消息（' + heldPlans.length + '）'),
-                h('span', { className: 'gf-sub' }, '按会话分组；「放行此条并继续」只放这一条并在本高峰内放行该会话；多条「合并放行」合成 1 条送达')),
+                heldPlans.length > 1 ? h('span', { className: 'gf-sub' }, '多条可合并放行；「放行此条并继续」只放这一条') : null),
               heldPlans.length === 0
                 ? h('div', { className: 'gf-empty' }, '当前没有暂存的消息')
                 : groups.map(function (g) {
                     const gname = g.sessionTitle || ('会话 ' + String(g.sessionId).slice(0, 12));
                     return h('div', { key: g.sessionId, className: 'gf-group' },
                       h('div', { className: 'gf-between' },
-                        h('div', { className: 'gf-row' },
+                        h('div', { className: 'gf-name-wrap' },
                           h('span', { className: 'gf-name', title: gname }, gname),
                           h('span', { className: 'gf-tag is-held' }, '暂存 ' + g.plans.length + ' 条')),
                         g.plans.length > 1 ? h('button', {
@@ -644,72 +726,53 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
                           onClick: function () { actions.run('merged:' + g.sessionId, '/release-merged', { sessionId: g.sessionId }); },
                         }, '合并放行（' + g.plans.length + ' 条）') : null),
                       g.plans.map(function (p) {
-                        return h('div', { className: 'gf-plan', key: p.itemId, style: { marginTop: 8 } },
+                        return h('div', { key: p.itemId, className: 'gf-plan' },
                           h('div', { className: 'gf-between' },
+                            h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt)),
                             h('div', { className: 'gf-row' },
-                              h('span', { className: 'gf-tag is-held' }, p.kind === 'steer' ? '追问' : '新消息'),
-                              h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt))),
-                            h('div', { className: 'gf-row' },
-                              h('button', {
-                                className: 'gf-btn gf-btn-primary gf-btn-sm',
-                                disabled: busy,
-                                title: '只放这一条，并在本高峰内放行这个会话（不发继续指令）',
-                                onClick: function () { actions.run('cont:' + p.itemId, '/release-item', { itemId: p.itemId, andContinue: true }); },
-                              }, '放行此条并继续'),
-                              h('button', {
-                                className: 'gf-btn gf-btn-sm',
-                                disabled: busy,
-                                onClick: function () { actions.run('item:' + p.itemId, '/release-item', { itemId: p.itemId }); },
-                              }, '放行此条'),
-                              h('button', {
-                                className: 'gf-btn gf-btn-danger gf-btn-sm',
-                                disabled: busy,
-                                onClick: function () { actions.run('rm:' + p.itemId, '/remove-item', { itemId: p.itemId }); },
-                              }, '移除'))),
-                          h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'),
-                          p.note ? h('div', { className: 'gf-error' }, p.note) : null);
+                              h('button', { className: 'gf-btn gf-btn-primary gf-btn-sm', disabled: busy, title: '只放这一条，并在本高峰内放行该会话', onClick: function () { actions.run('continue:' + p.itemId, '/release-item', { itemId: p.itemId, andContinue: true }); } }, '放行此条并继续'),
+                              h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, title: '只放这一条', onClick: function () { actions.run('one:' + p.itemId, '/release-item', { itemId: p.itemId }); } }, '放行'),
+                              h('button', { className: 'gf-btn gf-btn-sm gf-btn-danger', disabled: busy, onClick: function () { actions.run('rm:' + p.itemId, '/remove-item', { itemId: p.itemId }); } }, '移除'))),
+                          h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'));
                       }));
-                  })),
-
-            h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-between' },
-                h('p', { className: 'gf-section-title' }, '最近操作'),
-                h('span', { className: 'gf-sub' }, '最近 15 条')),
-              logs.length === 0
-                ? h('div', { className: 'gf-empty' }, '还没有操作记录')
-                : logs.map(function (e, i) {
-                    return h('div', { key: i, className: 'gf-log' },
-                      h('span', { className: 'gf-mono' }, fmtHM(e.at) + ' ' + (e.at ? pad2(new Date(e.at).getSeconds()) : '')),
-                      h('span', { className: 'gf-log-text' }, logic.logTextOf(e)));
                   })),
 
             h('div', { className: 'gf-card' },
               h('p', { className: 'gf-section-title' }, '会话（' + snap.sessions.length + '）'),
               snap.sessions.length === 0
                 ? h('div', { className: 'gf-empty' }, '没有可见会话')
-                : snap.sessions.map(function (row) {
-                    return h(SessionRow, { key: row.sessionId, row: row, actions: actions });
+                : h('div', { className: 'gf-col' }, snap.sessions.map(function (row) {
+                    return h(SessionRow, { key: row.sessionId, row: row, actions: actions, globalLead: snap.config ? snap.config.leadMinutes : 10 });
+                  }))),
+
+            h('details', { className: 'gf-details' },
+              h('summary', null, '最近操作（' + logs.length + '）'),
+              logs.length === 0
+                ? h('div', { className: 'gf-empty' }, '还没有操作记录')
+                : logs.map(function (e, i) {
+                    return h('div', { key: i, className: 'gf-log' },
+                      h('span', { className: 'gf-mono' }, fmtHM(e.at) + ':' + (e.at ? pad2(new Date(e.at).getSeconds()) : '')),
+                      h('span', { className: 'gf-log-text' }, logic.logTextOf(e)));
                   })),
 
-            donePlans.length > 0 ? h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-between' },
-                h('p', { className: 'gf-section-title' }, '历史记录（' + snap.plans.length + '）'),
-                snap.plans.length > 20 ? h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { setShowAll(!showAll); } }, showAll ? '收起' : '显示全部') : null),
+            donePlans.length > 0 ? h('details', { className: 'gf-details' },
+              h('summary', null, '历史记录（' + snap.plans.length + '）'),
+              snap.plans.length > 20 ? h('div', { className: 'gf-row', style: { marginTop: 6 } },
+                h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { setShowAll(!showAll); } }, showAll ? '收起' : '显示全部')) : null,
               plansShown.filter(function (p) { return p.status !== 'held'; }).map(function (p) {
                 return h('div', { className: 'gf-plan', key: p.itemId, style: { marginTop: 8 } },
                   h('div', { className: 'gf-between' },
-                    h('div', { className: 'gf-row' },
+                    h('div', { className: 'gf-name-wrap' },
                       h('span', { className: 'gf-name', title: p.sessionTitle || p.sessionId }, p.sessionTitle || ('会话 ' + String(p.sessionId).slice(0, 12))),
                       p.status === 'released' ? h('span', { className: 'gf-tag is-ok' }, '已放行 ' + fmtClock(p.releasedAt)) : null,
                       p.status === 'removed' ? h('span', { className: 'gf-tag' }, '已移除 ' + fmtClock(p.removedAt)) : null,
                       p.status === 'failed' ? h('span', { className: 'gf-tag is-held' }, '入队失败') : null,
-                      p.reason ? h('span', { className: 'gf-tag' }, p.reason) : null,
-                      h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt))),
-                    null),
+                      p.reason ? h('span', { className: 'gf-tag' }, p.reason) : null),
+                    h('span', { className: 'gf-mono' }, fmtDate(p.heldAt) + ' ' + fmtClock(p.heldAt))),
                   h('div', { className: 'gf-plan-text' }, p.text || '（空消息）'));
               })) : null,
 
-            h('div', { className: 'gf-sub' }, '时段、提前量、自动放行、模拟开关在「设置 → 高峰守卫」里改。')));
+            h('div', { className: 'gf-muted' }, '时段、提前量、自动放行、模型范围、模拟开关在「设置 → 高峰守卫」里改。')));
       }
 
       // ---- 设置页（settings.section） -----------------------------------------
@@ -746,6 +809,9 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         const actions = useActions();
         const [draft, setDraft] = useState(null);
         const [saved, setSaved] = useState('');
+        const [saveErr, setSaveErr] = useState('');
+        const [dirty, setDirty] = useState(false);
+        const [saving, setSaving] = useState(false);
         const snap = s.snap;
 
         useEffect(function () {
@@ -758,7 +824,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         }
         if (draft === null) return h('div', { className: 'gf-root gf-page' }, h('div', { className: 'gf-inner' }, '读取配置中…'));
 
-        function patch(p) { setDraft(Object.assign({}, draft, p)); setSaved(''); }
+        function patch(p) { setDraft(Object.assign({}, draft, p)); setSaved(''); setSaveErr(''); setDirty(true); }
         function patchWindow(i, p) {
           const next = draft.windows.map(function (w, j) { return j === i ? Object.assign({}, w, p) : w; });
           patch({ windows: next });
@@ -792,14 +858,17 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
           };
         }
         async function save() {
+          setSaving(true); setSaveErr(''); setSaved('');
           try {
             const data = await api('/config', buildConfig());
             store.snap = data;
             emit();
+            setDirty(false);
             setSaved('已保存 ' + fmtClock(Date.now()) + (data && data.holidayFileError ? '；' + data.holidayFileError : ''));
           } catch (e) {
-            actions.error = errText(e);
-            setSaved('');
+            setSaveErr(errText(e));
+          } finally {
+            setSaving(false);
           }
         }
         async function simulate(value) {
@@ -808,62 +877,41 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
             const data = await api('/config', Object.assign(buildConfig(), { simulate: value }));
             store.snap = data;
             emit();
+            setDirty(false);
             setSaved(value ? '模拟已切换到「' + PHASE_TEXT[value] + '」' : '模拟已关闭');
           } catch (e) {
-            setSaved('模拟切换失败：' + errText(e));
+            setSaveErr('模拟切换失败：' + errText(e));
           }
         }
         const busy = actions.busy !== '';
+        const eff = Array.isArray(snap.holidayEffective) ? snap.holidayEffective : [];
+        const srcLabel = { builtin: '内置', auto: '自动获取', manual: '手动 / 文件' };
+        const sync = snap.holidaySync || {};
+        const leadId = 'gf-set-lead';
+        const revId = 'gf-set-review';
 
         return h('div', { className: 'gf-root gf-page' },
           h('div', { className: 'gf-inner' },
-            h('div', { className: 'gf-between' },
-              h('div', null,
+            h('div', { className: 'gf-savebar' },
+              h('div', { className: 'gf-col', style: { gap: 2 } },
                 h('p', { className: 'gf-title' }, '高峰守卫'),
                 h('div', { className: 'gf-sub' }, '控制对话在 DeepSeek 高峰时段暂停、临近高峰收尾、闲时自动放行')),
               h('div', { className: 'gf-row' },
-                phaseBadge(snap),
-                snap.simulated ? h('span', { className: 'gf-tag is-warn' }, '模拟') : null)),
+                dirty ? h('span', { className: 'gf-tag is-warn' }, '有未保存改动') : null,
+                saved ? h('span', { className: 'gf-ok', role: 'status' }, saved) : null,
+                saveErr ? h('span', { className: 'gf-error', role: 'alert' }, '保存失败：' + saveErr) : null,
+                h('button', { className: 'gf-btn gf-btn-primary', disabled: saving || busy, onClick: save }, saving ? '保存中…' : '保存'),
+                h('button', { className: 'gf-btn gf-btn-ghost', disabled: saving, onClick: function () { setDraft(defaultDraft(snap)); setSaved(''); setSaveErr(''); setDirty(false); } }, '恢复为已保存的值'))),
 
             h('div', { className: 'gf-card' },
-              h('div', { className: 'gf-between' },
-                h('div', null,
-                  h('div', { className: 'gf-label' }, '当前状态'),
-                  h('div', { style: { fontWeight: 600, marginTop: 2 } }, nextText(snap)),
-                  h('div', { className: 'gf-sub' }, '暂存 ' + snap.counts.held + ' 条 · 会话 ' + snap.counts.sessions + ' 个 · 已放行 ' + snap.counts.exempt + ' 个')),
-                h('div', { className: 'gf-row' },
-                  h('button', {
-                    className: 'gf-btn gf-btn-primary',
-                    disabled: busy || snap.counts.held === 0,
-                    onClick: function () { actions.run('all', '/release-all', {}); },
-                  }, '全部放行'),
-                  h('button', {
-                    className: 'gf-btn',
-                    disabled: busy,
-                    onClick: function () { actions.run('wrap', '/wrap-now', {}); },
-                  }, '立即收尾')))),
-
-            h('div', { className: 'gf-card' },
-              h('p', { className: 'gf-section-title' }, '开关与时段'),
-              h('div', { className: 'gf-row', style: { gap: 18 } },
-                h('label', { className: 'gf-check' },
-                  h('input', { type: 'checkbox', checked: draft.enabled, onChange: function (e) { patch({ enabled: e.target.checked }); } }),
-                  '启用高峰守卫'),
-                h('label', { className: 'gf-check' },
-                  h('input', { type: 'checkbox', checked: draft.autoResume, onChange: function (e) { patch({ autoResume: e.target.checked }); } }),
-                  '闲时自动放行'),
-                h('label', { className: 'gf-check' },
-                  h('input', { type: 'checkbox', checked: draft.useOfficialHolidays, onChange: function (e) { patch({ useOfficialHolidays: e.target.checked }); } }),
-                  logic.holidayLabelOf(snap))),
-              h('div', { className: 'gf-split', style: { marginTop: 12 } },
-                h('div', { className: 'gf-field' },
-                  h('span', { className: 'gf-label' }, '提前收尾（分钟）'),
-                  h('input', { className: 'gf-input', type: 'number', min: 0, max: 180, value: draft.leadMinutes, onChange: function (e) { patch({ leadMinutes: e.target.value }); } }),
-                  h('span', { className: 'gf-sub' }, '高峰开始前这么多分钟给运行中的会话发收尾指令')),
-                h('div', { className: 'gf-field' },
-                  h('span', { className: 'gf-label' }, '永久放行复核周期（天，0 = 不提醒）'),
-                  h('input', { className: 'gf-input', type: 'number', min: 0, max: 365, value: draft.alwaysReviewDays, onChange: function (e) { patch({ alwaysReviewDays: e.target.value }); } }),
-                  h('span', { className: 'gf-sub' }, '永久放行满这么多天后在面板和设置里提醒复核'))),
+              h('div', { className: 'gf-cardhead' },
+                h('span', { className: 'gf-step' }, '1'),
+                h('p', { className: 'gf-section-title' }, '生效范围'),
+                h('span', { className: 'gf-sub' }, '开关与参与守卫的模型')),
+              h('label', { className: 'gf-switch' },
+                h('input', { type: 'checkbox', role: 'switch', checked: draft.enabled, onChange: function (e) { patch({ enabled: e.target.checked }); } }),
+                h('span', null, '启用高峰守卫'),
+                h('span', { className: 'gf-tag' }, draft.enabled ? '已启用' : '已停用')),
               h('div', { style: { marginTop: 12 } },
                 h('div', { className: 'gf-label' }, '生效的模型（勾选的参与守卫，未勾选的不参与）'),
                 h(ModelsField, {
@@ -874,119 +922,135 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
                 h('div', { className: 'gf-sub', style: { marginTop: 4 } },
                   draft.models === null
                     ? '当前为旧规则：模型名包含「' + (draft.modelPattern || '*') + '」的参与；勾选任意一项后改为按勾选生效，保存后写入配置。'
-                    : '已勾选 ' + draft.models.length + ' 个模型；只有勾选的模型会被高峰守卫拦截，其余模型不受影响。')),
-              h('div', { style: { marginTop: 12 } },
-                h('div', { className: 'gf-between' },
-                  h('span', { className: 'gf-label' }, '高峰时段（北京时间）'),
-                  h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { patch({ windows: draft.windows.concat([{ days: [1, 2, 3, 4, 5], start: '09:00', end: '12:00' }]) }); } }, '+ 添加时段')),
-                draft.windows.length === 0 ? h('div', { className: 'gf-empty' }, '没有配置高峰时段：守卫不会拦截') : null,
-                draft.windows.map(function (w, i) {
-                  return h('div', { className: 'gf-window', key: i },
-                    h('input', { className: 'gf-input', type: 'time', style: { width: 110 }, value: w.start, onChange: function (e) { patchWindow(i, { start: e.target.value }); } }),
-                    h('span', null, '至'),
-                    h('input', { className: 'gf-input', type: 'time', style: { width: 110 }, value: w.end, onChange: function (e) { patchWindow(i, { end: e.target.value }); } }),
-                    h('span', { className: 'gf-row', style: { gap: 6 } },
-                      WEEKDAYS.map(function (d) {
-                        return h('label', { className: 'gf-day', key: d.n },
-                          h('input', { type: 'checkbox', checked: w.days.indexOf(d.n) >= 0, onChange: function () { toggleDay(i, d.n); } }),
-                          d.label);
-                      })),
-                    h('button', { className: 'gf-btn gf-btn-danger gf-btn-sm', onClick: function () { patch({ windows: draft.windows.filter(function (_, j) { return j !== i; }) }); } }, '删除'));
-                }))),
+                    : '已勾选 ' + draft.models.length + ' 个模型；只有勾选的模型会被高峰守卫拦截，其余模型不受影响。'))),
 
             h('div', { className: 'gf-card' },
-              h('p', { className: 'gf-section-title' }, '模拟与节假日覆盖'),
-              h('div', { className: 'gf-row' },
-                h('span', { className: 'gf-label' }, '模拟阶段'),
-                h('select', { className: 'gf-input', style: { width: 180 }, value: draft.simulate, onChange: function (e) { simulate(e.target.value); } },
+              h('div', { className: 'gf-cardhead' },
+                h('span', { className: 'gf-step' }, '2'),
+                h('p', { className: 'gf-section-title' }, '时间规则'),
+                h('span', { className: 'gf-sub' }, '北京时间；高峰时段外按闲时处理')),
+              h('div', { className: 'gf-between' },
+                h('span', { className: 'gf-label' }, '高峰时段'),
+                h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { patch({ windows: draft.windows.concat([{ days: [1, 2, 3, 4, 5], start: '09:00', end: '12:00' }]) }); } }, '+ 添加时段')),
+              draft.windows.length === 0 ? h('div', { className: 'gf-empty' }, '没有配置高峰时段：守卫不会拦截') : null,
+              draft.windows.map(function (w, i) {
+                return h('div', { className: 'gf-window', key: i },
+                  h('label', { className: 'gf-sub', htmlFor: 'gf-w-s-' + i }, '从'),
+                  h('input', { id: 'gf-w-s-' + i, className: 'gf-input', type: 'time', style: { width: 112 }, value: w.start, onChange: function (e) { patchWindow(i, { start: e.target.value }); } }),
+                  h('label', { className: 'gf-sub', htmlFor: 'gf-w-e-' + i }, '至'),
+                  h('input', { id: 'gf-w-e-' + i, className: 'gf-input', type: 'time', style: { width: 112 }, value: w.end, onChange: function (e) { patchWindow(i, { end: e.target.value }); } }),
+                  h('span', { className: 'gf-row', style: { gap: 6 } },
+                    WEEKDAYS.map(function (d) {
+                      return h('label', { className: 'gf-day', key: d.n },
+                        h('input', { type: 'checkbox', checked: w.days.indexOf(d.n) >= 0, onChange: function () { toggleDay(i, d.n); } }),
+                        d.label);
+                    })),
+                  h('button', { className: 'gf-btn gf-btn-danger gf-btn-sm', onClick: function () { patch({ windows: draft.windows.filter(function (_, j) { return j !== i; }) }); } }, '删除'));
+              }),
+              h('div', { className: 'gf-split', style: { marginTop: 12 } },
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: leadId }, '提前收尾（分钟）'),
+                  h('input', { id: leadId, className: 'gf-input', type: 'number', min: 0, max: 180, value: draft.leadMinutes, onChange: function (e) { patch({ leadMinutes: e.target.value }); } }),
+                  h('span', { className: 'gf-sub' }, '高峰开始前这么多分钟给运行中的会话发收尾指令')),
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: revId }, '永久放行复核周期（天，0 = 不提醒）'),
+                  h('input', { id: revId, className: 'gf-input', type: 'number', min: 0, max: 365, value: draft.alwaysReviewDays, onChange: function (e) { patch({ alwaysReviewDays: e.target.value }); } }),
+                  h('span', { className: 'gf-sub' }, '永久放行满这么多天后在面板和设置里提醒复核'))),
+              h('div', { className: 'gf-row', style: { gap: 18, marginTop: 12 } },
+                h('label', { className: 'gf-check' },
+                  h('input', { type: 'checkbox', checked: draft.autoResume, onChange: function (e) { patch({ autoResume: e.target.checked }); } }),
+                  '闲时自动放行（给暂停的会话发继续指令）')),
+              h('div', { className: 'gf-field', style: { marginTop: 12, maxWidth: 320 } },
+                h('label', { className: 'gf-label', htmlFor: 'gf-set-sim' }, '模拟阶段（仅调试，验收完记得关）'),
+                h('select', { id: 'gf-set-sim', className: 'gf-input', value: draft.simulate, onChange: function (e) { simulate(e.target.value); } },
                   h('option', { value: '' }, '关闭（按真实时间）'),
                   h('option', { value: 'open' }, '强制闲时'),
                   h('option', { value: 'warn' }, '强制临近高峰'),
-                  h('option', { value: 'gaofeng' }, '强制高峰'))),
-              h('div', { className: 'gf-sub', style: { marginTop: 4 } }, '模拟只改阶段判定，不改消息内容；用于验收，验收完记得关掉。'),
-              h('div', { className: 'gf-split', style: { marginTop: 12 } },
-                h('div', { className: 'gf-field' },
-                  h('span', { className: 'gf-label' }, '额外节假日（' + draft.holYear + '，YYYY-MM-DD，一行一个）'),
-                  h('textarea', { className: 'gf-input', value: draft.extraHolidays, placeholder: '2027-01-01', onChange: function (e) { patch({ extraHolidays: e.target.value }); } })),
-                h('div', { className: 'gf-field' },
-                  h('span', { className: 'gf-label' }, '调休工作日（' + draft.holYear + '，按周一处理）'),
-                  h('textarea', { className: 'gf-input', value: draft.extraWorkdays, placeholder: '2027-02-14', onChange: function (e) { patch({ extraWorkdays: e.target.value }); } }))),
-              h('div', { className: 'gf-field', style: { marginTop: 12 } },
-                h('span', { className: 'gf-label' }, '外部节假日文件（可选，保存时读取并合并）'),
-                h('input', { className: 'gf-input', value: draft.holidayFile, placeholder: '/path/holidays-2027.txt 或 .json', onChange: function (e) { patch({ holidayFile: e.target.value }); } }),
-                h('span', { className: 'gf-sub' }, '文本每行「YYYY-MM-DD 休/班」，或 JSON：{"2027":{"holidays":["2027-01-01"],"workdays":["2027-02-14"]}}')),
-              h('div', { className: 'gf-field', style: { marginTop: 12 } },
-                h('div', { className: 'gf-row' },
-                  h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('holidays-sync', '/holidays-sync', {}); } }, '自动获取节假日表'),
-                  snap.holidayAutoYears && snap.holidayAutoYears.length ? h('span', { className: 'gf-sub' }, '已自动获取：' + snap.holidayAutoYears.join('、')) : null,
-                  snap.holidaySync && snap.holidaySync.at ? h('span', { className: snap.holidaySync.ok ? 'gf-ok' : 'gf-error' }, (snap.holidaySync.ok ? '最近同步 ' : '同步失败 ') + fmtClock(snap.holidaySync.at) + (snap.holidaySync.error ? '：' + snap.holidaySync.error : '')) : null),
-                h('span', { className: 'gf-sub' }, '启动时、定时检查时自动从 holiday-cn 获取缺失年份的法定节假日表（含调休）；失败 6 小时后再试，也可点按钮手动获取。'))),
-              h('div', { className: 'gf-field', style: { marginTop: 12 } },
-                h('span', { className: 'gf-label' }, '当前生效节假日表（内置 < 自动获取 < 手动覆盖）'),
-                snap.holidayEffective && snap.holidayEffective.length
-                  ? h('div', { className: 'gf-holiday-list' }, snap.holidayEffective.map(function (y) {
-                      return h('details', { key: y.year, className: 'gf-adv' },
-                        h('summary', null, y.year + ' 年 · 休 ' + y.holidays.length + ' 天 · 班 ' + y.workdays.length + ' 天（' + ({ builtin: '内置', auto: '自动获取', manual: '手动/文件' }[y.source] || y.source) + '）'),
-                        h('div', { className: 'gf-sub', style: { whiteSpace: 'pre-wrap', marginTop: 4 } },
-                          '休：' + (y.holidays.join('、') || '无') + '\n班：' + (y.workdays.join('、') || '无')));
-                    }))
-                  : h('div', { className: 'gf-empty' }, '未启用法定节假日表'),
-                h('span', { className: 'gf-sub' }, '这是已保存配置合并后的结果；外部节假日文件内容变化时会自动重读并写入日志。')),
+                  h('option', { value: 'gaofeng' }, '强制高峰')),
+                h('span', { className: 'gf-sub' }, '只改阶段判定，不改消息内容'))),
 
             h('div', { className: 'gf-card' },
-              h('details', { className: 'gf-adv' },
-                h('summary', null, '文案（高级）'),
-                h('div', { className: 'gf-field', style: { marginTop: 8 } },
-                  h('span', { className: 'gf-label' }, '临近高峰收尾指令（{minutes} 剩余分钟，{time} 高峰开始时刻）'),
-                  h('textarea', { className: 'gf-input', value: draft.wrapMessage, onChange: function (e) { patch({ wrapMessage: e.target.value }); } })),
-                h('div', { className: 'gf-field', style: { marginTop: 8 } },
-                  h('span', { className: 'gf-label' }, '闲时放行指令'),
-                  h('textarea', { className: 'gf-input', value: draft.resumeMessage, onChange: function (e) { patch({ resumeMessage: e.target.value }); } })))),
+              h('div', { className: 'gf-cardhead' },
+                h('span', { className: 'gf-step' }, '3'),
+                h('p', { className: 'gf-section-title' }, '节假日'),
+                h('span', { className: 'gf-sub' }, '法定节假日与调休按闲时 / 工作日处理')),
+              h('div', { className: 'gf-row' },
+                h('label', { className: 'gf-check' },
+                  h('input', { type: 'checkbox', checked: draft.useOfficialHolidays, onChange: function (e) { patch({ useOfficialHolidays: e.target.checked }); } }),
+                  logic.holidayLabelOf(snap)),
+                h('button', { className: 'gf-btn gf-btn-sm', disabled: busy, onClick: function () { actions.run('holidays-sync', '/holidays-sync', {}); } }, busy === 'holidays-sync' ? '获取中…' : '自动获取节假日表')),
+              h('div', { className: 'gf-sub', style: { marginTop: 4 } },
+                sync.at ? ('最近同步 ' + fmtClock(Date.parse(sync.at)) + (sync.ok ? ' 成功' : ' 失败') + (sync.error ? '（' + sync.error + '）' : '') + (sync.years && sync.years.length ? ' · 年份 ' + sync.years.join('、') : '')) : (snap.holidayWarning ? '尚未同步过节假日表' : '当前年份表已齐，无需同步；点按钮可强制重新获取')),
+              eff.length > 0 ? h('details', { className: 'gf-adv', style: { marginTop: 10 } },
+                h('summary', null, '当前生效节假日表（' + eff.length + ' 个年份）'),
+                eff.map(function (y) {
+                  return h('div', { key: y.year, style: { marginTop: 8 } },
+                    h('div', { className: 'gf-row' },
+                      h('span', { className: 'gf-label' }, y.year + ' 年'),
+                      h('span', { className: 'gf-tag' }, (srcLabel[y.source] || y.source || '')),
+                      h('span', { className: 'gf-sub' }, '休 ' + (y.holidays || []).length + ' 天 · 班 ' + (y.workdays || []).length + ' 天')),
+                    h('div', { className: 'gf-mono', style: { whiteSpace: 'pre-wrap', marginTop: 4 } },
+                      '休：' + ((y.holidays || []).join('、') || '无') + '\n班：' + ((y.workdays || []).join('、') || '无')));
+                })) : h('div', { className: 'gf-empty' }, '未启用法定节假日表'),
+              h('div', { className: 'gf-split', style: { marginTop: 12 } },
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: 'gf-hol-h' }, '额外节假日（' + draft.holYear + '，YYYY-MM-DD，一行一个）'),
+                  h('textarea', { id: 'gf-hol-h', className: 'gf-input', value: draft.extraHolidays, placeholder: '2027-01-01', onChange: function (e) { patch({ extraHolidays: e.target.value }); } })),
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: 'gf-hol-w' }, '调休工作日（' + draft.holYear + '，按周一处理）'),
+                  h('textarea', { id: 'gf-hol-w', className: 'gf-input', value: draft.extraWorkdays, placeholder: '2027-02-14', onChange: function (e) { patch({ extraWorkdays: e.target.value }); } }))),
+              h('div', { className: 'gf-field', style: { marginTop: 12 } },
+                h('label', { className: 'gf-label', htmlFor: 'gf-hol-file' }, '外部节假日文件（可选，保存时读取并合并；文件变化会自动重读）'),
+                h('input', { id: 'gf-hol-file', className: 'gf-input', value: draft.holidayFile, placeholder: '/path/holidays-2027.txt 或 .json', onChange: function (e) { patch({ holidayFile: e.target.value }); } }),
+                h('span', { className: 'gf-sub' }, '文本每行「YYYY-MM-DD 休/班」，或 JSON：{"2027":{"holidays":["2027-01-01"],"workdays":["2027-02-14"]}}'),
+                snap.holidayFileError ? h('span', { className: 'gf-error' }, '文件读取失败：' + snap.holidayFileError) : null)),
 
-            h('div', { className: 'gf-row' },
-              h('button', { className: 'gf-btn gf-btn-primary', disabled: busy, onClick: save }, busy ? '保存中…' : '保存配置'),
-              h('button', { className: 'gf-btn', onClick: function () { setDraft(defaultDraft(snap)); setSaved(''); } }, '恢复为已保存的值'),
-              saved ? h('span', { className: 'gf-ok' }, saved) : null,
-              actions.error ? h('span', { className: 'gf-error' }, actions.error) : null,
-              s.error ? h('span', { className: 'gf-error' }, '状态刷新失败：' + s.error) : null)));
+            h('div', { className: 'gf-card' },
+              h('div', { className: 'gf-cardhead' },
+                h('span', { className: 'gf-step' }, '4'),
+                h('p', { className: 'gf-section-title' }, '消息文案'),
+                h('span', { className: 'gf-sub' }, '插件发给会话的指令内容')),
+              h('div', { className: 'gf-split' },
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: 'gf-msg-wrap' }, '收尾指令（可用 {minutes}、{time}）'),
+                  h('textarea', { id: 'gf-msg-wrap', className: 'gf-input', style: { minHeight: 88 }, value: draft.wrapMessage, onChange: function (e) { patch({ wrapMessage: e.target.value }); } })),
+                h('div', { className: 'gf-field' },
+                  h('label', { className: 'gf-label', htmlFor: 'gf-msg-resume' }, '继续指令'),
+                  h('textarea', { id: 'gf-msg-resume', className: 'gf-input', style: { minHeight: 88 }, value: draft.resumeMessage, onChange: function (e) { patch({ resumeMessage: e.target.value }); } })))),
+            s.error ? h('div', { className: 'gf-error' }, '状态刷新失败：' + s.error) : null));
       }
 
       // ---- 设置页：模型勾选（从 DSH 模型目录实时读取） -------------------------
       function ModelsField(props) {
         const m = useModels();
+        const models = props.models;
+        const checkedSet = {};
+        (Array.isArray(models) ? models : []).forEach(function (k) { checkedSet[k] = true; });
         const data = m.data;
-        const groups = data && Array.isArray(data.groups) ? data.groups : [];
-        const failures = data && Array.isArray(data.failures) ? data.failures : [];
+        const groups = (data && Array.isArray(data.groups)) ? data.groups : [];
+        const failures = (data && Array.isArray(data.failures)) ? data.failures : [];
         const allKeys = [];
         groups.forEach(function (g) { (g.models || []).forEach(function (x) { allKeys.push(modelKey(g.id, x.id)); }); });
-        const explicit = Array.isArray(props.models);
-        const checked = explicit ? props.models.slice() : (deriveModels(props.pattern) || []);
-        const checkedSet = {};
-        checked.forEach(function (k) { checkedSet[k] = true; });
-        function providerKeys(g) { return (g.models || []).map(function (x) { return modelKey(g.id, x.id); }); }
         function toggle(key, g) {
+          const cur = Array.isArray(models) ? models.slice() : [];
           const wc = logic.providerWildcard(g.id);
-          if (checkedSet[wc]) {
-            const base = checked.filter(function (k) { return k !== wc; }).concat(providerKeys(g).filter(function (k) { return k !== key; }));
-            props.onChange(base);
+          const wild = cur.indexOf(wc) >= 0;
+          if (wild) {
+            const rest = cur.filter(function (k) { return k !== wc; });
+            const keys = (g.models || []).map(function (x) { return modelKey(g.id, x.id); }).filter(function (k) { return k !== key; });
+            props.onChange(rest.concat(keys));
             return;
           }
-          const next = checkedSet[key] ? checked.filter(function (k) { return k !== key; }) : checked.concat([key]);
+          const next = cur.indexOf(key) >= 0 ? cur.filter(function (k) { return k !== key; }) : cur.concat([key]);
           props.onChange(next);
         }
         function toggleGroup(g) {
-          props.onChange(logic.nextModelsAfterGroupToggle(checked, g.id, providerKeys(g)));
+          const keys = (g.models || []).map(function (x) { return modelKey(g.id, x.id); });
+          props.onChange(logic.nextModelsAfterGroupToggle(models, g.id, keys));
         }
-        if (!data && m.loading) return h('div', { className: 'gf-empty' }, '正在读取 DSH 模型列表…');
-        if (!data && m.error) {
-          return h('div', { className: 'gf-row' },
-            h('span', { className: 'gf-error' }, '读取 DSH 模型列表失败：' + m.error),
-            h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { loadModels(true); } }, '重试'));
-        }
-        if (groups.length === 0) {
-          return h('div', { className: 'gf-empty' }, 'DSH 没有返回可用的模型' + (failures.length > 0 ? '（' + failures.map(function (f) { return f.name + '：' + f.message; }).join('；') + '）' : ''));
-        }
+        if (m.loading && !data) return h('div', { className: 'gf-empty' }, '读取模型目录中…');
         return h('div', { className: 'gf-models' },
+          groups.length === 0 ? h('div', { className: 'gf-empty' }, '没有读到模型目录') : null,
           groups.map(function (g) {
             const wc = logic.providerWildcard(g.id);
             const wild = !!checkedSet[wc];
@@ -1010,6 +1074,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
           h('div', { className: 'gf-row', style: { marginTop: 6 } },
             h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { props.onChange(allKeys.slice()); } }, '全选'),
             h('button', { className: 'gf-btn gf-btn-sm', onClick: function () { props.onChange([]); } }, '清空'),
+            h('button', { className: 'gf-btn gf-btn-sm gf-btn-ghost', onClick: function () { loadModels(true); } }, m.loading ? '刷新中…' : '刷新'),
             m.error ? h('span', { className: 'gf-error' }, '刷新失败：' + m.error) : null));
       }
 
@@ -1020,13 +1085,16 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         const [open, setOpen] = useState(false);
         const wrapRef = useRef(null);
         const topRef = useRef(null);
+        const btnRef = useRef(null);
         const sid = props && props.sessionId;
         const snap = s.snap;
         useEffect(function () {
           if (!open) return undefined;
           const onDoc = function (e) { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+          const onKey = function (e) { if (e.key === 'Escape') { setOpen(false); if (btnRef.current && btnRef.current.focus) btnRef.current.focus(); } };
           document.addEventListener('mousedown', onDoc, true);
-          return function () { document.removeEventListener('mousedown', onDoc, true); };
+          document.addEventListener('keydown', onKey);
+          return function () { document.removeEventListener('mousedown', onDoc, true); document.removeEventListener('keydown', onKey); };
         }, [open]);
         // 悬浮簇默认贴卡片上沿上方 4px；卡片上方还有 dock 行（统计/计费）时量出它的位置再让上去
         useEffect(function () {
@@ -1035,7 +1103,7 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
           const collectAbove = function (card, cr) {
             const tops = [];
             try {
-              const seat = (el.closest && el.closest('[data-composer-seat]')) || (card.closest && card.closest('[data-conversation-region="composer"]')) || card.parentElement;
+              const seat = card.parentElement || card.parentNode;
               if (!seat || !seat.querySelectorAll) return tops;
               const nodes = seat.querySelectorAll('*');
               const limit = Math.min(nodes.length, 800);
@@ -1077,43 +1145,65 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         });
         if (!snap || !sid) return null;
         const cs = logic.capsuleStateOf(snap, sid);
-        const color = cs.color;
+        const tone = cs.tone || 'info';
         const text = cs.text;
         const held = cs.held;
         const exempt = cs.exempt;
-        const phase = cs.phase;
         const busy = actions.busy !== '';
         const peakEnd = cs.peakEnd;
-        const items = [];
+        const run = function (label, path, body) { setOpen(false); actions.run(label, path, body); };
+        const groups = [];
         if (snap.enabled) {
           if (!exempt) {
-            items.push(h('button', { key: 'w', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('release', '/release', { sessionId: sid, mode: 'window' }); } }, '放行到闲时' + (peakEnd ? '（到 ' + peakEnd + '）' : '')));
-            items.push(h('button', { key: 't', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('release', '/release', { sessionId: sid, mode: 'today' }); } }, '放行到下次高峰前'));
-            items.push(h('button', { key: 'a', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('release', '/release', { sessionId: sid, mode: 'always' }); } }, '永久放行'));
+            groups.push({ key: 'release', title: '放行本会话', items: [
+              { key: 'w', label: '放行到闲时' + (peakEnd ? '（到 ' + peakEnd + '）' : ''), run: function () { run('release', '/release', { sessionId: sid, mode: 'window' }); } },
+              { key: 't', label: '放行到下次高峰前', run: function () { run('release', '/release', { sessionId: sid, mode: 'today' }); } },
+              { key: 'a', label: '永久放行', run: function () { run('release', '/release', { sessionId: sid, mode: 'always' }); } },
+            ] });
           }
           if (exempt) {
-            if (logic.reviewVisibleOf({ exemptAlways: cs.exemptAlways, exemptReviewDue: cs.reviewDue })) items.push(h('button', { key: 'rv', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('review', '/review', { sessionId: sid }); } }, '复核永久放行'));
-            items.push(h('button', { key: 'r', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('revoke', '/revoke', { sessionId: sid }); } }, '撤销放行'));
+            const items = [];
+            if (logic.reviewVisibleOf({ exemptAlways: cs.exemptAlways, exemptReviewDue: cs.reviewDue })) items.push({ key: 'rv', label: '复核永久放行', run: function () { run('review', '/review', { sessionId: sid }); } });
+            items.push({ key: 'r', label: '撤销放行', run: function () { run('revoke', '/revoke', { sessionId: sid }); } });
+            groups.push({ key: 'exempt', title: '本会话已放行', items: items });
           }
-          if (held > 0) {
-            items.push(h('button', { key: 'merged', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('merged', '/release-merged', { sessionId: sid }); } }, held > 1 ? '合并放行暂存（' + held + ' 条）' : '放行暂存（1 条）'));
-          }
-          items.push(h('button', { key: 'wrap', type: 'button', className: 'gf-cap-item', disabled: busy, onClick: function () { setOpen(false); actions.run('wrap', '/wrap-now', {}); } }, '立即收尾（全部运行中会话）'));
+          if (held > 0) groups.push({ key: 'held', title: '暂存消息', items: [
+            { key: 'merged', label: held > 1 ? '合并放行暂存（' + held + ' 条）' : '放行暂存（1 条）', run: function () { run('merged', '/release-merged', { sessionId: sid }); } },
+          ] });
+          groups.push({ key: 'maint', title: '维护', items: [
+            { key: 'wrap', label: '立即收尾运行中会话', run: function () { run('wrap', '/wrap-now', {}); } },
+          ] });
         } else {
-          items.push(h('div', { key: 'off', className: 'gf-cap-note' }, '高峰守卫未启用，在「设置 → 高峰守卫」打开'));
+          groups.push({ key: 'off', title: '', items: [{ key: 'off', label: '未启用，在「设置 → 高峰守卫」打开', disabled: true }] });
         }
+        const menu = [];
+        groups.forEach(function (g, gi) {
+          if (gi > 0) menu.push(h('div', { key: 'sep' + gi, className: 'gf-cap-sep', role: 'separator' }));
+          if (g.title) menu.push(h('div', { key: 't' + gi, className: 'gf-cap-group' }, g.title));
+          g.items.forEach(function (it) {
+            menu.push(h('button', { key: it.key, type: 'button', role: 'menuitem', className: 'gf-cap-item', disabled: busy || !!it.disabled, onClick: it.run }, it.label));
+          });
+        });
         return h('div', { className: 'gf-topbar', ref: topRef },
           h(ComposerBanner, props),
           h('span', { className: 'gf-cap-wrap', ref: wrapRef },
-            h('button', { type: 'button', className: 'gf-cap', title: nextText(snap), onClick: function () { setOpen(!open); } },
-              h('span', { className: 'gf-dot', style: { background: color } }),
+            h('button', {
+              ref: btnRef,
+              type: 'button',
+              className: 'gf-cap ' + logic.toneOf(tone),
+              title: nextText(snap),
+              'aria-haspopup': 'menu',
+              'aria-expanded': open ? 'true' : 'false',
+              onClick: function () { setOpen(!open); },
+            },
+              h('span', { className: 'gf-dot', style: { background: 'currentColor' } }),
               h('span', null, text)),
-            open ? h('div', { className: 'gf-cap-menu' },
-              items,
+            open ? h('div', { className: 'gf-cap-menu', role: 'menu' },
+              menu,
               actions.error ? h('div', { className: 'gf-cap-note gf-error' }, actions.error) : null) : null));
       }
 
-      // ---- 输入区：高峰暂停横幅（conversation.input.dock） --------------------
+      // ---- 输入区：高峰暂停横幅（conversation.input.overlay 悬浮簇左侧） ---------
       function ComposerBanner(props) {
         const s = useSnap();
         const actions = useActions();
@@ -1122,11 +1212,9 @@ details.gf-adv>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label
         if (!snap || !sid || !snap.enabled) return null;
         const bs = logic.bannerStateOf(snap, sid);
         if (!bs) return null;
-        const paused = bs.paused;
-        const text = bs.text;
-        return h('div', { className: 'gf-banner' },
-          h('span', { className: 'gf-dot', style: { background: '#dc2626' } }),
-          h('span', { className: 'gf-banner-text' }, text),
+        return h('div', { className: 'gf-banner' + (bs.paused ? '' : ' is-held'), role: 'status', 'aria-live': 'polite' },
+          h('span', { className: 'gf-banner-ico' }, bs.paused ? h(IcoPause) : h(IcoClock)),
+          h('span', { className: 'gf-banner-text', title: bs.text }, bs.text),
           h('button', {
             type: 'button',
             className: 'gf-btn gf-btn-primary gf-btn-sm',

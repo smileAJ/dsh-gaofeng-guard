@@ -183,3 +183,15 @@ test('输入区悬浮簇避让上方行：有上方行时上移到最上一行�
   assert.equal(L.topbarOffsetOf(card, null), 4)
   assert.equal(L.topbarOffsetOf(null, [870]), 4)
 })
+
+test('UI 重写新增纯逻辑：状态色调映射与今日非零 chips', () => {
+  assert.equal(L.toneOf('gaofeng'), 'gf-tone-danger')
+  assert.equal(L.toneOf('warn'), 'gf-tone-warn')
+  assert.equal(L.toneOf('open'), 'gf-tone-ok')
+  assert.equal(L.toneOf('exempt'), 'gf-tone-accent')
+  assert.equal(L.toneOf('whatever'), 'gf-tone-info')
+  const chips = L.todayChipsOf(snapBase({ today: { day: '2026-12-31', counts: { wrap: 2, hold: 0, release: 5, review: 0 } } }))
+  assert.deepEqual(chips.map((c) => c.key + ':' + c.value), ['wrap:2', 'release:5'])
+  assert.deepEqual(L.todayChipsOf(snapBase({})), [])
+  assert.deepEqual(L.todayChipsOf(null), [])
+})

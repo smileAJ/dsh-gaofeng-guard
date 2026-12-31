@@ -23,6 +23,7 @@ v0.3.1 · 57 项单测全绿（`node --test test/*.test.mjs`：时间引擎 13 +
 | `src/gate.js` | 门禁状态机：收尾指令、冻结（cancel 保留 inbox）、暂存/合并放行/继续/移除、会话级放行（window/today/always + 复核）、会话级提前量、子代理不受管（高峰期间自由启动/运行，不冻结不暂存）、模型通配、模拟阶段、今日计数 |
 | `src/index.js` | Host 插件入口：包装 `agent.followup/steer`、`agent/created` 监听、定时推进、同源接口 `/api/gaofeng-guard/*`、设置/状态/日志落盘 |
 | `client.js` | Web 客户端：设置页「高峰守卫」（含模型复选框）、侧边栏入口与面板、会话头部状态（`conversation.session.header.actions`，仅本会话被高峰冻结/临近高峰时显示，已放行的会话不显示）、输入区悬浮状态胶囊与高峰横幅（`conversation.input.overlay`） |
+| `UI-PLAN.md` | UI 重规划稿（按 ui-ux-pro-max 主、其余 UI skill 配合：诊断 / token / 信息架构 / 实施步骤 / 验收清单） |
 | `cordis.patch.yml` | 插件挂载补丁 |
 | `test/schedule.test.mjs` | 时间引擎单测（13 项，含 `models` 清洗、`parseHolidayCn`、节假日表优先级） |
 | `test/gate.test.mjs` | 门禁状态机单测（9 项，含模型勾选与「子代理高峰期间自由启动」） |

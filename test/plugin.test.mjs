@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -433,6 +433,74 @@ test('插件入口：子代理高峰期间自由启动（followup 不暂存、�
     const r2 = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
     assert.equal(r2.json.data.counts.held, 1)
     dispose()
+  } finally {
+    process.env.GAOFENG_GUARD_DATA_DIR = prevDir
+  }
+})
+
+// 原型上有方法的 agent（和真实 DSH 的 Agent 类一样：followup/steer/send/cancel 在原型上）
+function makeProtoAgent(sessionId, status) {
+  const a = {
+    id: sessionId,
+    status,
+    nextTurn: [],
+    nextStep: [],
+    cancels: [],
+    model: { current: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
+    session: { header: { id: sessionId, cwd: '/tmp' } },
+  }
+  Object.setPrototypeOf(a, {
+    send(msg, target) {
+      if (target === 'next-step') this.nextStep.push(msg)
+      else this.nextTurn.push(msg)
+    },
+    followup(msg) { this.send(msg, 'next-turn', true) },
+    steer(msg) { this.send(msg, 'next-step', true) },
+    cancel(cause, options = {}) {
+      this.cancels.push(cause)
+      if (!options.keepInbox) { this.nextTurn.length = 0; this.nextStep.length = 0 }
+      this.status = 'idle'
+    },
+  })
+  a.inbox = {
+    get nextTurn() { return a.nextTurn },
+    get nextStep() { return a.nextStep },
+    remove(id) {
+      for (const list of [a.nextTurn, a.nextStep]) {
+        const i = list.findIndex((m) => m.id === id)
+        if (i >= 0) { list.splice(i, 1); return true }
+      }
+      return false
+    },
+  }
+  return a
+}
+
+test('重载不叠加包装：旧实例包装被替换/还原，warn 只发 1 条收尾', async () => {
+  const prevDir = process.env.GAOFENG_GUARD_DATA_DIR
+  const dir6 = mkdtempSync(join(tmpdir(), 'gaofeng-reload-wrap-'))
+  writeFileSync(join(dir6, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'warn', leadMinutes: 10, autoResume: true }))
+  process.env.GAOFENG_GUARD_DATA_DIR = dir6
+  try {
+    const a = makeProtoAgent('sess-rw', 'idle')
+    const one = makeCtx([a])
+    plugin.apply(one.ctx, {})
+    assert.equal(a.nextStep.length, 0, '空闲会话不收尾')
+    assert.notEqual(a.steer, Object.getPrototypeOf(a).steer, 'apply 后实例上有包装')
+
+    // 模拟热重载：旧实例未卸载就装上第二个实例（真实场景里旧包装可能还留在 agent 上）
+    a.status = 'running'
+    try { rmSync(join(dir6, 'state.json')) } catch { /* 还没写盘 */ }
+    const two = makeCtx([a])
+    plugin.apply(two.ctx, {})
+    assert.equal(a.nextStep.length, 1, '只发 1 条收尾，不因旧包装叠加重复投递')
+    assert.ok(String(a.nextStep[0].content[0].text).includes('高峰守卫'))
+
+    // 卸载后实例上的包装被还原（own property 被删，回到原型方法）
+    two.dispose()
+    assert.equal(Object.prototype.hasOwnProperty.call(a, 'steer'), false, 'dispose 后还原本例方法')
+    assert.equal(Object.prototype.hasOwnProperty.call(a, 'followup'), false)
+    one.dispose()
   } finally {
     process.env.GAOFENG_GUARD_DATA_DIR = prevDir
   }

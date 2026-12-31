@@ -102,14 +102,28 @@ function createHost(ctx, log) {
     }
   }
 
+  // 取「真正的原始方法」：优先原型上的方法（DSH 的 Agent 类方法在原型上，实例上的同名属性可能是旧插件实例留下的包装）；
+  // 原型没有时才退回实例自己的函数。这样重载/重装后不会把上一层的包装当成原始方法，避免一层层叠加重复投递。
+  function originalMethodOf(agent, name) {
+    let proto = null
+    try {
+      proto = Object.getPrototypeOf(agent)
+    } catch {
+      proto = null
+    }
+    const protoFn = proto && typeof proto[name] === 'function' ? proto[name] : null
+    if (protoFn) return protoFn.bind(agent)
+    return typeof agent[name] === 'function' ? agent[name].bind(agent) : null
+  }
+
   function originalsOf(agent) {
     let o = originals.get(agent)
     if (!o) {
       o = {
-        followup: typeof agent.followup === 'function' ? agent.followup.bind(agent) : null,
-        steer: typeof agent.steer === 'function' ? agent.steer.bind(agent) : null,
-        send: typeof agent.send === 'function' ? agent.send.bind(agent) : null,
-        cancel: typeof agent.cancel === 'function' ? agent.cancel.bind(agent) : null,
+        followup: originalMethodOf(agent, 'followup'),
+        steer: originalMethodOf(agent, 'steer'),
+        send: originalMethodOf(agent, 'send'),
+        cancel: originalMethodOf(agent, 'cancel'),
       }
       originals.set(agent, o)
     }
@@ -553,7 +567,10 @@ export function apply(ctx, pluginConfig) {
   })
 
   // ---- 实例方法包装 ----
-  const wrapped = new WeakSet()
+  // 每个插件实例用唯一 token 标记自己包过的 agent；卸载时还原，后装实例接管后旧实例不再动它。
+  const WRAP_KEY = Symbol.for('dsh.gaofeng-guard.wrap')
+  const token = randomUUID()
+  const wrapped = new Set()
 
   function intercept(agent, msg, kind, original) {
     let info = null
@@ -588,15 +605,47 @@ export function apply(ctx, pluginConfig) {
   }
 
   function wrapAgent(agent) {
-    if (!agent || wrapped.has(agent)) return
+    if (!agent) return
+    const meta = agent[WRAP_KEY]
+    if (meta && meta.owner === token) return
     const o = host.originalsOf(agent)
     if (!o.followup || !o.steer || !o.send) return
     try {
+      const hadOwnFollowup = Object.prototype.hasOwnProperty.call(agent, 'followup')
+      const hadOwnSteer = Object.prototype.hasOwnProperty.call(agent, 'steer')
+      const ownFollowup = hadOwnFollowup ? agent.followup : undefined
+      const ownSteer = hadOwnSteer ? agent.steer : undefined
       agent.followup = (msg) => intercept(agent, msg, 'followup', o.followup)
       agent.steer = (msg) => intercept(agent, msg, 'steer', o.steer)
+      try {
+        agent[WRAP_KEY] = { owner: token, hadOwnFollowup, hadOwnSteer, ownFollowup, ownSteer }
+      } catch {
+        /* 冻结对象挂不上标记就不追踪还原 */
+      }
       wrapped.add(agent)
     } catch (error) {
       log({ type: 'error', where: 'wrap', message: String(error?.message || error) })
+    }
+  }
+
+  /** 卸载时还原本实例包过的 agent（只还原仍属于本实例的），避免旧包装留在调用链上重复触发。 */
+  function unwrapAgent(agent) {
+    try {
+      const meta = agent && agent[WRAP_KEY]
+      if (!meta || meta.owner !== token) return
+      let proto = null
+      try {
+        proto = Object.getPrototypeOf(agent)
+      } catch {
+        proto = null
+      }
+      if (proto && typeof proto.followup === 'function') delete agent.followup
+      else if (meta.hadOwnFollowup) agent.followup = meta.ownFollowup
+      if (proto && typeof proto.steer === 'function') delete agent.steer
+      else if (meta.hadOwnSteer) agent.steer = meta.ownSteer
+      delete agent[WRAP_KEY]
+    } catch {
+      /* 忽略 */
     }
   }
 
@@ -750,10 +799,16 @@ export function apply(ctx, pluginConfig) {
     })
     // 5) 定时器
     scheduleNext()
-    log({ type: 'start', version: '0.3.1', dir, phase: gate.phase })
+    log({ type: 'start', version: '0.3.2', dir, phase: gate.phase })
     return () => {
       if (timer) clearTimeout(timer)
       timer = null
+      try {
+        for (const agent of wrapped) unwrapAgent(agent)
+        wrapped.clear()
+      } catch {
+        /* 忽略 */
+      }
       try {
         offCreated?.()
       } catch {

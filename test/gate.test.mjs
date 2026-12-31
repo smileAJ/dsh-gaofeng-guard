@@ -394,3 +394,80 @@ test('子代理在高峰期间自由启动：不冻结、不暂存、不发收�
   assert.deepEqual(C.agent.cancels, [], '收回放行也不冻结子代理')
   void msg
 })
+
+test('goal 自动续跑：临近/高峰暂停，闲时/放行/停用恢复，不碰已暂停的 goal 与子代理', () => {
+  const w = makeWorld('2026-12-30T08:55:00+08:00')
+  const A = w.add({ sessionId: 's-a', title: '主会话', status: 'idle' })
+  const B = w.add({ sessionId: 's-b', title: '不在模型范围', status: 'idle', modelText: 'other-model' })
+  const SUB = w.add({ sessionId: 's-sub', title: '子代理', status: 'idle', isSubagent: true, parentSessionId: 's-a' })
+  const goals = { a: { id: 'g-a', revision: 1, phase: 'active', activation: 'armed' }, b: { id: 'g-b', revision: 1, phase: 'active', activation: 'armed' }, sub: { id: 'g-sub', revision: 1, phase: 'active', activation: 'armed' } }
+  const of = (agent) => goals[agent.id === 's-a' ? 'a' : agent.id === 's-b' ? 'b' : 'sub']
+  w.host.disarmGoal = (agent) => {
+    const g = of(agent)
+    if (!g || g.phase !== 'active' || g.activation !== 'armed') return null
+    g.activation = 'disarmed'
+    return { id: g.id, revision: g.revision }
+  }
+  w.host.resumeGoal = (agent) => {
+    const g = of(agent)
+    if (!g || g.phase !== 'active' || g.activation !== 'disarmed') return null
+    g.activation = 'armed'
+    g.revision += 1
+    return { id: g.id, revision: g.revision }
+  }
+  const { gate, logs } = makeGate(w, { leadMinutes: 10 })
+  // 08:55 临近高峰：被管会话暂停 goal 续跑
+  gate.evaluate()
+  assert.equal(gate.phase, 'warn')
+  assert.equal(goals.a.activation, 'disarmed')
+  assert.equal(goals.b.activation, 'armed', '不在模型范围的不动')
+  assert.equal(goals.sub.activation, 'armed', '子代理不动')
+  assert.equal(logs.filter((e) => e.type === 'goal-disarm').length, 1)
+  // 再 tick 不重复记日志
+  gate.evaluate()
+  assert.equal(logs.filter((e) => e.type === 'goal-disarm').length, 1)
+  // 09:00 高峰：仍暂停
+  w.clock.t = at('2026-12-30T09:05:00+08:00')
+  gate.evaluate()
+  assert.equal(gate.phase, 'gaofeng')
+  assert.equal(goals.a.activation, 'disarmed')
+  // 手动放行该会话 → 恢复续跑
+  gate.releaseSession('s-a', 'window')
+  assert.equal(goals.a.activation, 'armed')
+  assert.equal(goals.a.revision, 2)
+  assert.equal(logs.filter((e) => e.type === 'goal-resume').length, 1)
+  // 收回放行 → 再暂停
+  gate.revokeSession('s-a')
+  assert.equal(goals.a.activation, 'disarmed')
+  // 12:00 闲时 → 自动恢复
+  w.clock.t = at('2026-12-30T12:00:00+08:00')
+  gate.evaluate()
+  assert.equal(gate.phase, 'open')
+  assert.equal(goals.a.activation, 'armed')
+  // 14:00 前提前量再次暂停；停用插件 → 恢复
+  w.clock.t = at('2026-12-30T13:55:00+08:00')
+  gate.evaluate()
+  assert.equal(goals.a.activation, 'disarmed')
+  gate.updateConfig({ enabled: false })
+  assert.equal(goals.a.activation, 'armed')
+  // 卸载恢复：暂停后调用 releaseGoals 会把 goal 还回去
+  gate.updateConfig({ enabled: true })
+  assert.equal(goals.a.activation, 'disarmed')
+  gate.releaseGoals()
+  assert.equal(goals.a.activation, 'armed')
+  void A; void B; void SUB
+})
+
+test('goal 自动续跑：goal 已 paused/blocked 时不擅自 resume', () => {
+  const w = makeWorld('2026-12-30T08:55:00+08:00')
+  w.add({ sessionId: 's-a', title: '主会话', status: 'idle' })
+  const g = { id: 'g-a', revision: 3, phase: 'blocked', activation: 'disarmed' }
+  let resumed = 0
+  w.host.disarmGoal = () => null
+  w.host.resumeGoal = () => { resumed++; return { id: g.id, revision: g.revision } }
+  const { gate } = makeGate(w, { leadMinutes: 10 })
+  gate.evaluate()
+  w.clock.t = at('2026-12-30T12:00:00+08:00')
+  gate.evaluate()
+  assert.equal(resumed, 0)
+})

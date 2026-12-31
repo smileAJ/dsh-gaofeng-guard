@@ -307,3 +307,8 @@ test('工作区组默认只露前 5 条：展开其余 N 个会话；状态模�
   v = L.visibleGroupRows(null, 'workspace', false)
   assert.deepEqual(v, { rows: [], rest: 0 })
 })
+
+test('操作日志文案：goal 自动续跑暂停/恢复', () => {
+  assert.equal(L.logTextOf({ type: 'goal-disarm', title: 'A｜1231｜部署' }), '暂停 goal 自动续跑 → A｜1231｜部署')
+  assert.equal(L.logTextOf({ type: 'goal-resume', sessionId: 's-1' }), '恢复 goal 自动续跑 → s-1')
+})

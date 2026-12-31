@@ -566,3 +566,49 @@ test('快照附带侧栏同源清单：全部会话 + 工作区归属 + 置顶/�
   assert.deepEqual(sb.pinned, ['sess-sb-live'])
   dispose()
 })
+
+test('goal 自动续跑接线：高峰时暂停 goal，手动放行后恢复（走 DSH goals 服务）', async () => {
+  const prevDir = process.env.GAOFENG_GUARD_DATA_DIR
+  const dirG = mkdtempSync(join(tmpdir(), 'gaofeng-goal-'))
+  writeFileSync(join(dirG, 'settings.json'), JSON.stringify({ enabled: true, simulate: 'gaofeng', leadMinutes: 10, autoResume: true }))
+  process.env.GAOFENG_GUARD_DATA_DIR = dirG
+  try {
+  const a = makeAgent('sess-goal', 'idle')
+  const view = { id: 'goal-1', revision: 1, phase: 'active', activation: 'armed' }
+  const calls = []
+  const goals = {
+    get: (agent) => (agent.id === 'sess-goal' ? { ...view } : undefined),
+    disarm: (agent) => { calls.push('disarm'); view.activation = 'disarmed'; return { ...view } },
+    resume: (agent, ref) => {
+      calls.push(`resume:${ref.id}:${ref.revision}`)
+      if (view.phase !== 'active' || view.activation === 'armed') throw new Error('GOAL_INVALID_TRANSITION')
+      view.activation = 'armed'
+      view.revision += 1
+      return { ...view }
+    },
+  }
+  const { ctx, routes, dispose } = makeCtx([a], { goals })
+  plugin.apply(ctx, {})
+  assert.deepEqual(calls, ['disarm'], '启动即高峰：goal 续跑被暂停')
+  assert.equal(view.activation, 'disarmed')
+  let r = await call(routes, 'GET', '/api/gaofeng-guard/state', undefined, false)
+  assert.equal(r.status, 200)
+  const logs = (r.json.data.recentLogs || []).map((e) => e.type)
+  assert.ok(logs.includes('goal-disarm'), '日志有 goal-disarm')
+  // 放行该会话 → 恢复 goal 续跑（带当前 revision）
+  r = await call(routes, 'POST', '/api/gaofeng-guard/release', { sessionId: 'sess-goal', mode: 'window' })
+  assert.equal(r.status, 200)
+  assert.equal(view.activation, 'armed')
+  assert.equal(view.revision, 2)
+  assert.deepEqual(calls, ['disarm', 'resume:goal-1:1'])
+  // 收回放行 → 再次暂停
+  r = await call(routes, 'POST', '/api/gaofeng-guard/revoke', { sessionId: 'sess-goal' })
+  assert.equal(r.status, 200)
+  assert.equal(view.activation, 'disarmed')
+  // 卸载插件 → 把暂停过的 goal 还回去
+  dispose()
+  assert.equal(view.activation, 'armed')
+  } finally {
+    process.env.GAOFENG_GUARD_DATA_DIR = prevDir
+  }
+})

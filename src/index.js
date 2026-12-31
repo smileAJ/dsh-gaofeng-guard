@@ -308,6 +308,48 @@ function createHost(ctx, log) {
     return { groups, failures }
   }
 
+  /** DSH 的 goal 服务（ctx.goals）；没有装 goal 插件时为 undefined。 */
+  function goalsService() {
+    try {
+      return ctx.get('goals') || null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 暂停该 agent 的 goal 自动续跑（只改进程本地 activation，不动持久 phase/revision）。
+   * 只在 goal 为 active 且 armed 时生效；返回 { id, revision } 表示确实暂停了，否则 null。
+   */
+  function disarmGoal(agent) {
+    try {
+      const goals = goalsService()
+      if (!goals || typeof goals.get !== 'function' || typeof goals.disarm !== 'function') return null
+      const view = goals.get(agent)
+      if (!view || view.phase !== 'active' || view.activation !== 'armed') return null
+      const out = goals.disarm(agent) || view
+      return { id: String(out.id || view.id || ''), revision: out.revision ?? view.revision }
+    } catch (error) {
+      log({ type: 'error', where: 'goal-disarm', message: String(error?.message || error) })
+      return null
+    }
+  }
+
+  /** 恢复该 agent 被暂停的 goal 自动续跑（goals.resume 要求带当前 revision）。 */
+  function resumeGoal(agent) {
+    try {
+      const goals = goalsService()
+      if (!goals || typeof goals.get !== 'function' || typeof goals.resume !== 'function') return null
+      const view = goals.get(agent)
+      if (!view || view.phase !== 'active' || view.activation !== 'disarmed') return null
+      const out = goals.resume(agent, { id: view.id, revision: view.revision }) || view
+      return { id: String(out.id || view.id || ''), revision: out.revision ?? view.revision }
+    } catch (error) {
+      log({ type: 'error', where: 'goal-resume', message: String(error?.message || error) })
+      return null
+    }
+  }
+
   return {
     now: () => Date.now(),
     listAgents,
@@ -320,6 +362,8 @@ function createHost(ctx, log) {
     deliver,
     cancel,
     makeMessage,
+    disarmGoal,
+    resumeGoal,
   }
 }
 
@@ -855,6 +899,8 @@ export function apply(ctx, pluginConfig) {
       const dispose = ctx.on('agent/created', (payload) => {
         try {
           wrapAgent(payload?.agent)
+          // 新会话/刚恢复的会话立刻按当前阶段推进一次（高峰时冻结、goal 续跑先暂停）
+          tick()
         } catch (error) {
           log({ type: 'error', where: 'agent-created', message: String(error?.message || error) })
         }
@@ -881,11 +927,16 @@ export function apply(ctx, pluginConfig) {
     })
     // 5) 定时器
     scheduleNext()
-    log({ type: 'start', version: '0.5.0', dir, phase: gate.phase })
+    log({ type: 'start', version: '0.6.0', dir, phase: gate.phase, goals: typeof ctx.get('goals')?.disarm === 'function' })
     return () => {
       if (timer) clearTimeout(timer)
       timer = null
       try {
+        try {
+          gate.releaseGoals()
+        } catch {
+          /* 忽略 */
+        }
         for (const agent of wrapped) unwrapAgent(agent)
         wrapped.clear()
       } catch {

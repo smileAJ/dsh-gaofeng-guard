@@ -487,6 +487,8 @@
             case 'holiday-sync': return '自动获取节假日表' + (e.ok ? '成功' : '失败') + (e.years && e.years.length ? '：' + e.years.join('、') : '') + (e.error ? '（' + e.error + '）' : '');
             case 'holiday-sync-failed': return '节假日表同步失败：' + (e.error || '');
             case 'holiday-file-reload': return '节假日文件已重载：' + (e.years && e.years.length ? e.years.join('、') : '空');
+            case 'goal-disarm': return '暂停 goal 自动续跑 → ' + who;
+            case 'goal-resume': return '恢复 goal 自动续跑 → ' + who;
             case 'config': return '更新配置';
             case 'error': return '出错（' + (e.where || '') + '）：' + (e.message || '');
             default: return String(e.type || '');

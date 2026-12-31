@@ -135,6 +135,8 @@ export class Gate {
     this._log = typeof log === 'function' ? log : () => {}
     this._save = () => {}
     this._phase = null
+    /** 被本插件暂停了 goal 自动续跑的会话（只在内存里：goal 的 activation 本身就是进程本地的） */
+    this._goalPaused = new Set()
   }
 
   setSave(fn) {
@@ -451,7 +453,65 @@ export class Gate {
     }
     // 每个 tick 都检查一次：会话单独设了更长/更短的提前量时，到点即发收尾
     this.wrapRunning(now)
+    // 临近/高峰且被管时，暂停 DSH 的 goal 自动续跑（不然模型每轮只回一句「等待」，goal_round 会反复拉起）
+    this.syncGoals(now)
     return this.snapshot(now)
+  }
+
+  /**
+   * goal 自动续跑开关：守卫生效（warn/gaofeng）且会话被管 → goals.disarm(agent)；
+   * 闲时 / 已放行 / 停用 / 不在模型范围 → goals.resume(agent, ref) 重新启用。
+   * 只处理「active」的 goal：paused / blocked / complete 不动，免得替用户做决定。
+   */
+  syncGoals(now = this.now()) {
+    if (typeof this.host.disarmGoal !== 'function' && typeof this.host.resumeGoal !== 'function') return
+    const phase = this._phase
+    const guardPhase = phase === 'warn' || phase === 'gaofeng'
+    for (const info of this.host.listAgents()) {
+      if (info.isSubagent) continue
+      const sid = info.sessionId
+      const guarded = guardPhase && this.isGated(info, now)
+      if (guarded) {
+        let done = null
+        try {
+          done = typeof this.host.disarmGoal === 'function' ? this.host.disarmGoal(info.agent) : null
+        } catch (error) {
+          this._log({ type: 'error', where: 'goal-disarm', sessionId: sid, message: String(error?.message || error) })
+        }
+        if (done) {
+          const first = !this._goalPaused.has(sid)
+          this._goalPaused.add(sid)
+          if (first) this._log({ type: 'goal-disarm', sessionId: sid, title: info.title || '', goalId: done.id || '' })
+        }
+      } else if (this._goalPaused.has(sid)) {
+        this._goalPaused.delete(sid)
+        let done = null
+        try {
+          done = typeof this.host.resumeGoal === 'function' ? this.host.resumeGoal(info.agent) : null
+        } catch (error) {
+          this._log({ type: 'error', where: 'goal-resume', sessionId: sid, message: String(error?.message || error) })
+        }
+        if (done) this._log({ type: 'goal-resume', sessionId: sid, title: info.title || '', goalId: done.id || '' })
+      }
+    }
+  }
+
+  /** 插件卸载时把本插件暂停过的 goal 续跑恢复，别把用户的目标留在停用态。 */
+  releaseGoals() {
+    if (typeof this.host.resumeGoal !== 'function') {
+      this._goalPaused.clear()
+      return
+    }
+    for (const sid of Array.from(this._goalPaused)) {
+      this._goalPaused.delete(sid)
+      const info = this.host.find(sid)
+      if (!info) continue
+      try {
+        this.host.resumeGoal(info.agent)
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   // ---- 暂存消息放行 -------------------------------------------------------
@@ -702,6 +762,7 @@ export class Gate {
     this.bump('releaseSession', now)
     this.save()
     this._log({ type: 'release-session', sessionId, title: s.title, mode: m, exemptUntil: s.exemptUntil, exemptAlways: s.exemptAlways, flushed, resumed })
+    this.syncGoals(now)
     return this.snapshot(now)
   }
 
@@ -727,6 +788,7 @@ export class Gate {
     this.bump('revoke', now)
     this.save()
     this._log({ type: 'revoke', sessionId, title: s.title, canceled })
+    this.syncGoals(now)
     return this.snapshot(now)
   }
 
@@ -756,6 +818,7 @@ export class Gate {
       this.bump('releaseSession', now)
       this._log({ type: 'release-continue', itemId, sessionId: plan.sessionId, exemptUntil: s.exemptUntil, exemptAlways: s.exemptAlways })
       this.save()
+      this.syncGoals(now)
       return this.snapshot(now)
     }
     this.flushPlan(plan, now, 'manual')
